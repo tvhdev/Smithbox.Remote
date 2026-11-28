@@ -100,7 +100,7 @@ curl -s -G http://127.0.0.1:7780/help --data-urlencode cmd=screenshot
 curl -s -X POST http://127.0.0.1:7780/map-load -d '{"map":"m10_00_00_00"}'
 ```
 
-`remote.sh` wraps this (`SMITHBOX_REMOTE_PORT`, or `SMITHBOX_DOCKER=<container>` for a container):
+`remote.sh` wraps this (`SMITHBOX_REMOTE_PORT`, or `SMITHBOX_DOCKER=<container>` for a container, or `SMITHBOX_REMOTE_WSL=1` for a Smithbox running on Windows while the script runs in WSL):
 
 ```
 R=./remote.sh
@@ -110,9 +110,13 @@ $R wait settle=10
 $R cfg name=Viewport_Render_Mode value=1                       # game lighting instead of fullbright
 $R filter hide=Collision,Region,Light,Debug,Navmesh            # clean images
 $R camera pos=130,-18,160 lookat=130,-19,176 fov=55
-$R screenshot path=/tmp/shots/a.png settle=3                   # path as Smithbox sees it (a container path in Docker)
+$R screenshot path=shots/a.png settle=3                        # relative paths start at the current folder; in Docker a path under a bind mount
+                                                               # becomes the container path, with SMITHBOX_REMOTE_WSL=1 a Windows path
+$R leak-scan points=@points.json                               # key=@file reads the value from a file
 $R screenshot path=/tmp/shots/b.png labels=true                # part names drawn into the image, positions in labels[]
 ```
+
+`remote.sh` exits with 1 when the answer does not contain `"ok":true` (the answer is printed anyway).
 
 `GET /help` lists every command with its arguments; `/help?cmd=<command>` shows one.
 
