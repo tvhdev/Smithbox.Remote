@@ -129,6 +129,7 @@ $R screenshot path=/tmp/shots/b.png labels=true                # part names draw
 - Regions and events: region-add, region-move, region-delete, region-new, region-list, event-new, event-set, event-list.
 - Checks: leak-scan (gap mode views: flat render with a magenta background), plan/section, diff, overlap, free-spot, los,
   capsule-path (walkable path for a capsule over the collision), profile, lightmap-check, texture-check, inspect.
+- Overlay: draw (shapes in world coordinates drawn onto screenshots, see below).
 - Search: find-model, model-search.
 - MSB edits as data: ops-mark, ops-export, ops-apply.
 - Media and batches: batch (several commands as one undo step), shot-compare, flythrough (GIF, or MP4 with ffmpeg), bookmark,
@@ -180,6 +181,29 @@ show help) over this HTTP API is a short script and needs no change here.
   `DolLightmapBank.ModelLightFactor` (`lm-preview`, otherwise it reports that it is not supported) and the baked map code
   fallback of the lightmap index (`onlyFallback` in `lightmap-check`/`inspect`). Both commands read the lightmap index's
   private members by reflection and may need an update when Smithbox changes it.
+
+### Drawing shapes
+
+`draw` keeps shapes in layers and `screenshot` draws them onto the image. It is an overlay on the picture only: nothing in the maps or
+the scene changes, and shapes are drawn on top (parts in front of them do not hide them).
+
+```
+$R draw op=add layer=plan shapes='[
+  {"type":"box","min":[-4,-2,8],"max":[4,6,16],"color":"orange","label":"hall A"},
+  {"type":"line","a":[0,2,0],"b":[0,2,20],"color":"red","width":3},
+  {"type":"path","points":[[2,0,2],[4,0,6],[2,0,10]],"color":"magenta"},
+  {"type":"sphere","center":[6,3,12],"r":2,"color":"cyan"},
+  {"type":"arrow","a":[-6,2,4],"b":[-6,2,14],"color":"green"},
+  {"type":"text","at":[0,8,10],"text":"square 1","color":"yellow"}]'
+$R screenshot path=/tmp/shots/plan.png                  # draws all layers; layers=plan,check picks some, shapes=false none
+$R screenshot path=/tmp/shots/one.png draw='[{"type":"point","at":[0,2,10]}]'   # for this image only, nothing stored
+$R draw op=save file=/tmp/shots/plan.json               # also op=load [keep=true], op=list [full=true], op=clear [layer=plan]
+```
+
+Types: `line`, `arrow` (`a`, `b`), `path` (`points`, `closed`), `box` (`min`, `max` or `center`, `size`, `yaw`), `sphere` and `circle`
+(`center`, `r`), `point` (`at`), `text` (`at`, `text`). Every shape takes `color` (red, green, blue, yellow, magenta, cyan, white, orange,
+black, `#rrggbb` or `[r,g,b]`), `width` (1-8), `label` and `layer`. `capsule-path draw=true` puts the way, narrow spots, start, goal and the
+place where it stops into the layer `capsule-path`.
 
 ## Security
 

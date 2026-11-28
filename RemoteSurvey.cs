@@ -879,6 +879,24 @@ public static partial class RemoteControl
                 feetPath.Insert(1, Pos(nodes[i].Ix, nodes[i].Iz, nodes[i].Y));
         }
 
+        // draw=true: the way, narrow places, start, goal and where it stops as shapes for screenshots (layer capsule-path, see draw)
+        if (GetBool(args, "draw", false))
+        {
+            var layer = GetString(args, "layer") ?? "capsule-path";
+            DrawnShapes.RemoveAll(sh => sh["layer"]?.ToString() == layer);
+            var lift = new Vector3(0, 0.15f, 0);
+            DrawAddShape(layer, "path", ("points", new JsonArray(feetPath.Select(v => (JsonNode)ToJson(v + lift)).ToArray())),
+                ("color", result["found"]?.GetValue<bool>() == true ? "green" : "orange"), ("width", 3));
+            DrawAddShape(layer, "point", ("at", ToJson(from + lift)), ("color", "cyan"), ("label", "from"));
+            if (to != null)
+                DrawAddShape(layer, "point", ("at", ToJson(to.Value + lift)), ("color", "yellow"), ("label", "to"));
+            foreach (var n in (result["narrow"] as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+                DrawAddShape(layer, "point", ("at", n["at"]!.DeepClone()), ("color", "red"), ("label", $"{n["width"]} m"));
+            if (result["found"]?.GetValue<bool>() != true && stuckAt is Vector3 stop)
+                DrawAddShape(layer, "sphere", ("center", ToJson(stop + lift)), ("r", 0.4), ("color", "red"), ("label", "stops"));
+            result["drawn"] = layer;
+        }
+
         // Top view with the way, the narrow places and where it stops
         if (GetString(args, "path") is string png)
         {

@@ -133,6 +133,7 @@ public static partial class RemoteControl
         ["capsule-path"] = CapsulePath,
         ["profile"] = Profile,
         ["bookmark"] = Bookmark,
+        ["draw"] = Draw,
         ["flythrough"] = Flythrough,
         ["batch"] = Batch,
         ["shot-compare"] = ShotCompare,
@@ -224,10 +225,14 @@ public static partial class RemoteControl
                       "[number=N | suffix=] [dry=true path=<png>] [maxTries=] [map=]: scatter irregularly (no grid), floor snap, " +
                       "one undo step; dry=true with path= shows the spots in an image",
         ["capsule-path"] = "from=x,y,z (to=x,y,z | toMin=x,y,z toMax=x,y,z) [radius=0.4 height=1.8] [stepHeight=0.45 slope=50] [step=0.25] " +
-                           "[narrow=0.15] [drop=0] [pad=8 | min= max=] [simulate=true] [path=<png> cut= margin=3]: path for a capsule " +
-                           "against the collision (A*), narrow spots, getting stuck (Smithbox walk controller), top view",
+                           "[narrow=0.15] [drop=0] [pad=8 | min= max=] [simulate=true] [path=<png> cut= margin=3] [draw=true layer=capsule-path]: path for a capsule " +
+                           "against the collision (A*), narrow spots, getting stuck (Smithbox walk controller), top view; draw=true puts way, narrow spots and goal into the draw layer",
         ["profile"] = "(points=[[x,y,z],...] | from=x,y,z to=x,y,z) [step=1] [heights=0.5,1.5] [probe=1] [max=30] [path=<png> minWidth= minHead=]: " +
                       "corridor profile per station: floor, left/right, width, head room, slope; table and chart",
+        ["draw"] = "[op=add|clear|list|save|load] [shapes=[{\"type\":\"line\",\"a\":[x,y,z],\"b\":[x,y,z],\"color\":\"red\",\"width\":2,\"label\":\"..\"},...]] " +
+                   "[layer=default] [file=<json>] [keep=true] [full=true]: shapes in world coordinates drawn onto screenshots (overlay only, nothing in the maps changes). " +
+                   "Types: line, arrow (a,b), path (points, closed), box (min,max | center,size,yaw), sphere/circle (center,r), point (at), text (at,text). " +
+                   "screenshot draws the stored shapes (shapes=false off, layers=a,b) and draw=[...] for one image only; drawn on top, hidden parts are not cut",
         ["bookmark"] = "save|go|list|delete [name=] [note=] [by=] [load=true] [file=<json>]: named camera points, file " +
                        "<project>/.smithbox/Remote/bookmarks.json",
         ["flythrough"] = "(points=[[x,y,z],...] [eye=0] | bookmarks=a,b,... [turnFrames=8] | faces=<file> [spacing=2 eye=1.6]) out=<gif|mp4> " +
@@ -1544,6 +1549,8 @@ public static partial class RemoteControl
         var capture = CaptureTo(view, viewport, path, args, (int)GetFloat(args, "settle", 10), size);
         while (capture.MoveNext())
             yield return null;
+
+        DrawShapesOnImage(viewport, args, path, result);
 
         if (GetBool(args, "labels", false))
         {

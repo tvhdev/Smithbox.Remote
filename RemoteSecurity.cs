@@ -78,6 +78,10 @@ public static partial class RemoteControl
             if (key == "path" && command == "batch" && args["cmds"] != null)
                 continue;
 
+            // dir= is a direction vector (x,y,z) for camera, ray and place-on, a folder for leak-scan and flythrough; a vector is never a path
+            if (key == "dir" && System.Text.RegularExpressions.Regex.IsMatch(value, @"^\s*[-+0-9.eE]+\s*(,\s*[-+0-9.eE]+\s*){2}$"))
+                continue;
+
             var full = RealPath(value) ?? throw new RemoteException($"{key}= must be an absolute path");
             var roots = AllowedRoots(key == "ref");
 
