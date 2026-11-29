@@ -120,6 +120,14 @@ public static partial class RemoteControl
         ["overlap"] = Overlap,
         ["free-spot"] = FreeSpot,
         ["los"] = Los,
+        ["rays"] = Rays,
+        ["collision-load"] = CollisionLoad,
+        ["surface-gap"] = SurfaceGap,
+        ["surfaces"] = Surfaces,
+        ["view-parts"] = ViewParts,
+        ["fall-edges"] = FallEdges,
+        ["walkable"] = Walkable,
+        ["validate"] = Validate,
         ["lightmap-check"] = LightmapCheck,
         ["texture-check"] = TextureCheck,
         ["find-model"] = FindModel,
@@ -164,9 +172,9 @@ public static partial class RemoteControl
                          "[dry=true] [limit=300] [keepSource]: copy an arrangement with relative placement, rotated about the anchor",
         ["place-on"] = "(from=<map>/<part> [name=new] | name=<existing part>) [origin=x,y,z dir=x,y,z | at=px,py] " +
                        "[orient=auto|up|upright|keep] [axis=+z] [spin=deg] [lean=deg] [gap=0] [offset=x,y,z] " +
-                       "[contact=bbox|origin] [floor=true lift=0] [max=200] [hit=collision|mesh]: place at the ray hit " +
+                       "[contact=bbox|origin] [floor=true lift=0] [max=200] [hit=collision|mesh] [check=true checkStep=0.1 checkMax=0.5]: place at the ray hit " +
                        "(collision or render mesh of the target map), " +
-                       "without a ray given, from the camera center",
+                       "without a ray given, from the camera center; check=true then measures the underside of the placed part against the render meshes below it (as surface-gap: area per distance, sunk = intrudes, nothing = floats)",
         ["align"] = "name=<A> to=<B> side=+x|-x|+y|-y|+z|-z [gap=0] [frame=local|world] [matchRot=true] [yaw=deg] " +
                     "[cross=center|min|max|keep] [crossY=min] [offset=x,y,z]: A flush against the side of B",
         ["undo"] = "[steps=1]: undo the last Smithbox action(s); unrecords[] for the client's journal",
@@ -201,6 +209,21 @@ public static partial class RemoteControl
                       "[minDepth=0.05] [limit=50]: coplanar faces (FLVER triangles, only the part inside the box) and interpenetrating parts",
         ["free-spot"] = "min=x,y,z max=x,y,z (size=x,y,z | from=<map>/<part>) [step=0.5] [clearance=0.1] [wall=true] " +
                         "[yaws=0,90] [limit=20]: find a free, level spot",
+        ["rays"] = "(file=<rays.json> | rays=[...]) [target=collision|mesh|both] [skip=<regex>] [types=MapPiece,Object] [out=<result.json>] [all=true]: " +
+                   "many rays in one call; each ray {from,to} (line of sight), {from,dir,max} (first hit) or {x,z[,y=1000]} (ground); optional part= (does not block). " +
+                   "Result in columns: free, dist, part, point, normal (collision), with mesh also freeRender, distRender, partRender, pointRender, normalRender; out= is required above 5000 rays",
+        ["collision-load"] = "dir=<folder> | clear=true: use a triangle list instead of the map collision (<folder>/*.txt, 9 numbers per row = one triangle in world coordinates, optional 10th = part index into teile.json {\"teile\":[...]}); " +
+                             "capsule-path, floor, ray, los, rays, free-spot, profile, scatter and place-on then run against it; status shows collisionSource",
+        ["surface-gap"] = "name=<part|regex> [side=both|front|back|-y|+y|-x|+x|-z|+z|x,y,z] [step=0.25] [max=1.0] [min=-0.3] [skip=<regex>] [types=MapPiece,Object] [limit=10] [maxSamples=30000] [timeout=120]: " +
+                          "distance from a part's faces to the render meshes of its neighbours (one ray per grid point along the face normal or a fixed direction); " +
+                          "per part and side: area in m2 by distance (0-1.2cm touching, 1.2-2.5, 2.5-5, 5-10, 10-100cm, sunk = neighbour behind the face, nothing), neighbours hit, minGap",
+        ["surfaces"] = "name=<part|regex> [min=x,y,z max=x,y,z] [normal=any|up|down|+x|-x|+y|-y|+z|-z|x,y,z] [bin=0.05] [limit=12] [edges=open] [components=true] [types=MapPiece,Object]: " +
+                       "the planes of a part per direction (position, area, extent); edges=open lists open edges, components=true the connected pieces (loose ones first)",
+        ["view-parts"] = "(pose=<screenshot_pos.json> | pos=x,y,z (lookat=x,y,z | dir=x,y,z) | camera=current) [fov=40] [grid=160x90] [maxdist=200] [types=MapPiece,Object,...] [filter=<regex>] [limit=30] [px=x,y;x,y size=1920x1080]: " +
+                         "which parts a camera sees (ray grid against the render meshes with occlusion, no screenshot): per part percent, pixels, distMin/distMean, centerPct, world box; px= gives the part under image pixels",
+        ["fall-edges"] = "min=x,y,z max=x,y,z [minDrop=3] [probe=0.25] [rise=0.5] [normalY=0.5] [limit=50] [draw=true] [out=<file.json>]: outer edges of walkable collision (normal Y >= normalY) with at least minDrop m of drop behind them (or no ground), as runs of edges; draw=true draws them in red (layer fall-edges); uses the current collision, also from collision-load",
+        ["walkable"] = "min=x,y,z max=x,y,z [radius=0.4] [height=1.8] [climb=0.45] [slope=50] [cell=0.2] [seed=x,y,z] [limit=20] [draw=true]: walkable area of the current collision in the box (Recast, as Smithbox's navmesh generator), islands with area and box, with seed= the island of the start point; capsule values are defaults, not checked against any game",
+        ["validate"] = "[map=<name>] [checks=entity,reference,param] [crossMap=true] [limit=100]: the checks of Smithbox's Map Validator without the UI: duplicate EntityIDs (per map, crossMap over all loaded), CollisionName/UnkHitName/WalkRouteName references to missing parts, param references (NpcThinkParam, NpcParam, CharaInitParam when the param bank is loaded)",
         ["los"] = "from=x,y,z (to=x,y,z | part=<name>): line of sight against collision (free), plus the render meshes it crosses " +
                   "(boxes, freeRender; hulls it runs inside don't count)",
         ["lightmap-check"] = "[map=] [filter=<regex>]: MapPieces without a lightmap in game (name from map code + model + BTAB atlas)",
@@ -914,6 +937,7 @@ public static partial class RemoteControl
         result["projectLoading"] = orchestrator?.IsProjectLoading ?? false;
         result["busy"] = IsBusy();
         result["resourceJobs"] = PendingResourceJobs;
+        result["collisionSource"] = CollisionOverrideSource ?? "maps";
 
         if (project != null)
         {
@@ -1671,6 +1695,13 @@ public static partial class RemoteControl
 
         if (world == null || !world.CanUse())
             throw new RemoteException("Collision ray casts aren't supported for this game");
+
+        // collision-load: a triangle list replaces the map collision (set again before every command)
+        if (CollisionOverride != null)
+        {
+            ApplyCollisionOverride(world);
+            yield break;
+        }
 
         if (!CFG.Current.MapEditor.MapEditor_ModelLoad_Collisions)
             throw new RemoteException("Collision loading is off (cfg MapEditor_ModelLoad_Collisions)");

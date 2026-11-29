@@ -26,7 +26,7 @@ namespace StudioCore.Utilities.Remote;
 public static partial class RemoteControl
 {
     // Every argument that names a file or folder
-    private static readonly string[] PathKeys = { "path", "dir", "file", "faces", "ref", "out", "before", "after" };
+    private static readonly string[] PathKeys = { "path", "dir", "file", "faces", "ref", "out", "before", "after", "pose" };
 
     /// <summary>A regular expression from an argument, case-insensitive, with a match timeout</summary>
     private static Regex Rx(string pattern) => new(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));

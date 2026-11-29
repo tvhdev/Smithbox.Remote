@@ -23,7 +23,9 @@ It only uses public Smithbox APIs, no patching:
 Files: `RemoteControl.cs` (server, basic commands, help texts), `RemoteDesigner.cs` (placing and editing parts),
 `RemoteTools.cs` (checks, search, MSB data), `RemoteEntries.cs` (regions, events, inspect, bookmarks), `RemoteSurvey.cs`
 (render mesh rays, capsule-path, profile, scatter), `RemoteMedia.cs` (batch, shot-compare, flythrough),
-`ViewportLabels.cs` (part names drawn into screenshots).
+`ViewportLabels.cs` (part names drawn into screenshots), `RemoteDraw.cs` (draw), `RemoteRays.cs` (rays), `RemoteSurfaceGap.cs`,
+`RemoteSurfaces.cs`, `RemoteViewParts.cs`, `RemoteFallEdges.cs`, `RemoteWalkable.cs`, `RemoteValidate.cs`, `RemoteCollisionLoad.cs`
+(analysis commands, see below), `RemoteSecurity.cs` (caller and path checks); `smithbox-hidden.ps1` (Windows: start on an invisible desktop).
 
 ## Build
 
@@ -61,6 +63,26 @@ start "" "%~dp0Smithbox.Vulkan.exe" --remote-port 7780
 `--remote-port N` or the environment variable `SMITHBOX_REMOTE_PORT` turns the server on. `--remote-role <text>` only adds a
 label to the window title, useful with several instances. The server listens on `127.0.0.1` only. Screenshots and other
 files go into the project, the temp folder or folders allowed with `--remote-roots` (see Security).
+
+### Windows: start Smithbox on an invisible desktop
+
+`smithbox-hidden.ps1` starts Smithbox on its own invisible Windows desktop object (not a virtual desktop): no window appears for the user,
+no desktop switch happens, no keys are sent. Smithbox draws there as usual; screenshots of the remote control come from Smithbox's own
+framebuffer, so they work the same. Useful when several instances run in the background (agents, CI) and must not disturb whoever sits at the PC.
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File smithbox-hidden.ps1 start -exe C:\Smithbox\Smithbox.Vulkan.exe -wd C:\Smithbox `
+  -hook C:\Smithbox\Smithbox.Remote.dll -args_ "--remote-port 7783"       # prints the PID (negative: Win32 error code)
+powershell -NoProfile -ExecutionPolicy Bypass -File smithbox-hidden.ps1 close -procid <PID> -wait 60   # gone | running | no-windows
+```
+
+- `-hook` sets `DOTNET_STARTUP_HOOKS` for the new process (the remote control DLL); without it nothing is set.
+- `close` posts WM_CLOSE to every window of the process on that desktop, so Smithbox saves its settings and exits normally. Closing the main window
+  from another desktop (for example with `CloseMainWindow`) does not reach it, use `close`.
+- `test` is like `start` but waits `-wait` seconds and prints whether the process is still running (for troubleshooting a start that dies).
+- `-deskname` changes the name of the desktop object (default `smithbox-hidden`); instances started with the same name share one hidden desktop.
+- The program cannot be seen or clicked while it runs there. To look at it, use `screenshot` through the remote control, or start it normally.
+- Tested with Windows 11; the desktop object lives until the last process on it exits.
 
 Docker (port 7790 inside the container; reach it with `docker exec`):
 
@@ -129,6 +151,9 @@ $R screenshot path=/tmp/shots/b.png labels=true                # part names draw
 - Regions and events: region-add, region-move, region-delete, region-new, region-list, event-new, event-set, event-list.
 - Checks: leak-scan (gap mode views: flat render with a magenta background), plan/section, diff, overlap, free-spot, los,
   capsule-path (walkable path for a capsule over the collision), profile, lightmap-check, texture-check, inspect.
+- Analysis (see "Analysis commands"): rays (many rays per call), collision-load (use a triangle list as the collision), surface-gap
+  (distance of a part's faces to its neighbours), surfaces (planes, open edges, loose pieces), view-parts (which parts a camera sees),
+  fall-edges (edges one can fall off), walkable (walkable area and islands), validate (Map Validator checks), `place-on check=true`.
 - Overlay: draw (shapes in world coordinates drawn onto screenshots, see below).
 - Search: find-model, model-search.
 - MSB edits as data: ops-mark, ops-export, ops-apply.
@@ -204,6 +229,27 @@ Types: `line`, `arrow` (`a`, `b`), `path` (`points`, `closed`), `box` (`min`, `m
 (`center`, `r`), `point` (`at`), `text` (`at`, `text`). Every shape takes `color` (red, green, blue, yellow, magenta, cyan, white, orange,
 black, `#rrggbb` or `[r,g,b]`), `width` (1-8), `label` and `layer`. `capsule-path draw=true` puts the way, narrow spots, start, goal and the
 place where it stops into the layer `capsule-path`.
+
+## Analysis commands
+
+Commands that answer geometry questions inside the running instance, which already has the maps, world matrices and triangle trees loaded
+(one call instead of a script that rebuilds the scene). `help cmd=<name>` lists the arguments of each.
+
+| Question | Command (example) |
+|---|---|
+| Many rays: lines of sight, ground at many points, wall distances | `rays file=rays.json target=both out=result.json` (each ray `{from,to}`, `{from,dir,max}` or `{x,z,y}`; result in columns `free, dist, part, point, normal`, with render meshes also `freeRender, ...`; 20,000 rays in about 1 s on a GPU instance) |
+| Run the collision commands against another triangle list (for example a simulated build) | `collision-load dir=<folder>` (`*.txt`, 9 numbers per row = one triangle in world coordinates, optional 10th = part index into `teile.json` `{"teile":[...]}`), `collision-load clear=true`; `capsule-path`, `floor`, `ray`, `los`, `rays`, `free-spot`, `profile`, `scatter` and `place-on` then use it; `status` shows `collisionSource` |
+| Does a part stand on something, float, intrude, leave a gap to a facade | `surface-gap name=^part$ side=-y` (also `both`, `front`, `back`, `x,y,z`): area per distance class 0-1.2 / 1.2-2.5 / 2.5-5 / 5-10 / 10-100 cm, `sunk`, `nothing`, neighbours hit |
+| Place a part and check it in one call | `place-on ... check=true` measures the underside of the placed part like `surface-gap` |
+| Which parts does a camera see, which part is under a pixel | `view-parts pose=<screenshot>_pos.json` or `pos=x,y,z lookat=x,y,z` or `camera=current`; `px=x,y size=1920x1080`: per part `percent, pixels, distMin, distMean, centerPct`, world box (ray grid with occlusion, no screenshot) |
+| Planes, open edges and loose pieces of a part | `surfaces name=^part$ normal=any edges=open components=true` |
+| Edges one can fall off | `fall-edges min=x,y,z max=x,y,z minDrop=3 draw=true` (runs of edges with drop height; `draw=true` draws them, see Drawing shapes) |
+| Walkable area, islands, can X be reached from Y | `walkable min=x,y,z max=x,y,z seed=x,y,z` (Recast as in Smithbox's navmesh generator; capsule defaults radius 0.4, height 1.8, climb 0.45 are not checked against any game) |
+| Duplicate EntityIDs, references to missing collision or routes, param references | `validate [map=...] [crossMap=true]` (the checks of Smithbox's Map Validator without the UI) |
+
+Notes: `surface-gap`, `surfaces` and `view-parts` use the render meshes (FLVER triangles), not the collision. Faces wound inwards (normal pointing into the
+model) are detected with a short ray and flipped. Long commands compute in time slices that follow the frame time, so a slow software renderer
+does not stall them. New file arguments (`file=`, `dir=`, `out=`, `pose=`) go through the same folder check as every other path (see Security).
 
 ## Security
 

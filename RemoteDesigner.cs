@@ -950,6 +950,36 @@ public static partial class RemoteControl
             ExecuteStep(view, step, addAtlas);
             yield return null;
 
+            // check=true: distance of the underside (faces pointing at the surface) to the render meshes below, as surface-gap
+            if (GetBool(args, "check", false))
+            {
+                var waitModel = System.Diagnostics.Stopwatch.StartNew();
+                while (!TryLocalBounds(placed, out _) && waitModel.Elapsed.TotalSeconds < 20)
+                    yield return null;
+
+                if (!TryLocalBounds(placed, out _))
+                {
+                    result["check"] = new JsonObject { ["error"] = "model of the placed part not loaded within 20 s" };
+                }
+                else
+                {
+                    var gapArgs = new JsonObject
+                    {
+                        ["name"] = "^" + System.Text.RegularExpressions.Regex.Escape(placed.Name) + "$",
+                        ["side"] = FormattableString.Invariant($"{-n.X},{-n.Y},{-n.Z}"),
+                        ["step"] = GetFloat(args, "checkStep", 0.1f),
+                        ["max"] = GetFloat(args, "checkMax", 0.5f),
+                        ["min"] = -0.3f,
+                    };
+                    var gapResult = new JsonObject();
+                    var gapRun = SurfaceGap(gapArgs, gapResult);
+                    while (gapRun.MoveNext())
+                        yield return null;
+                    result["check"] = gapResult["parts"]?.DeepClone();
+                    result["checkNote"] = gapResult["note"]?.DeepClone();
+                }
+            }
+
             result["part"] = DescribePart(placed);
             result["hit"] = new JsonObject
             {

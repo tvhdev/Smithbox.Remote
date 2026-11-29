@@ -33,7 +33,7 @@ to_container() {
     if [[ -n "$best" ]]; then echo "$bestc${val#"$best"}"; else echo "$val"; fi
 }
 
-path_keys='^(path|dir|file|faces|ref|out|before|after|projectPath|dataPath)$'
+path_keys='^(path|dir|file|faces|ref|out|before|after|pose|projectPath|dataPath)$'
 args=()
 for kv in "$@"; do
     key=${kv%%=*}; val=${kv#*=}
