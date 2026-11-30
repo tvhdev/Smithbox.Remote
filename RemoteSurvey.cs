@@ -380,7 +380,9 @@ public static partial class RemoteControl
         var res = MathF.Min(GetFloat(args, "step", 0.25f), radius);
         var narrow = GetFloat(args, "narrow", 0.15f);
         var maxNodes = (int)GetFloat(args, "maxNodes", 400000);
-        var drop = GetFloat(args, "drop", 0);
+        // maxDrop (or drop): how far down one move may jump past the walkable step (default 0 = walking only); dropCost: path cost per metre fallen
+        var drop = GetFloat(args, "maxDrop", GetFloat(args, "drop", 0));
+        var dropCost = GetFloat(args, "dropCost", 1);
         var pad = GetFloat(args, "pad", 8);
 
         var collision = EnsureCollision(view, 300);
@@ -513,7 +515,7 @@ public static partial class RemoteControl
             }
         }
 
-        result["capsule"] = new JsonObject { ["radius"] = radius, ["height"] = height, ["stepHeight"] = stepH, ["slope"] = slopeDeg };
+        result["capsule"] = new JsonObject { ["radius"] = radius, ["height"] = height, ["stepHeight"] = stepH, ["slope"] = slopeDeg, ["maxDrop"] = drop };
 
         if (float.IsNaN(startY))
         {
@@ -580,6 +582,12 @@ public static partial class RemoteControl
                 if (float.IsNaN(fy) || !Fits(jx, jz, fy))
                     continue;
 
+                // A jump down (more than walking allows): the capsule must also fit at the destination cell at the height it leaves from
+                var fall = n.Y - fy;
+                var isDrop = fall > up + 1e-3f;
+                if (isDrop && !Fits(jx, jz, n.Y))
+                    continue;
+
                 // No cutting corners: both cells beside a diagonal step must be walkable too
                 if (diagonal)
                 {
@@ -590,7 +598,7 @@ public static partial class RemoteControl
                 }
 
                 var key = (jx, jz, YKey(fy));
-                var g = n.G + MathF.Sqrt(hd * hd + (fy - n.Y) * (fy - n.Y));
+                var g = n.G + MathF.Sqrt(hd * hd + (fy - n.Y) * (fy - n.Y)) + (isDrop ? fall * dropCost : 0f);
 
                 if (index.TryGetValue(key, out var jid))
                 {
@@ -879,6 +887,26 @@ public static partial class RemoteControl
                 feetPath.Insert(1, Pos(nodes[i].Ix, nodes[i].Iz, nodes[i].Y));
         }
 
+        // Jumps on the path: a step down by more than walking allows (stepHeight plus slope over the horizontal distance)
+        var dropList = new JsonArray();
+        var dropPoints = new List<(Vector3 At, Vector3 Land, float Fall)>();
+        for (var i = 1; i < feetPath.Count; i++)
+        {
+            var fallH = feetPath[i - 1].Y - feetPath[i].Y;
+            var hDist = MathF.Sqrt((feetPath[i].X - feetPath[i - 1].X) * (feetPath[i].X - feetPath[i - 1].X) + (feetPath[i].Z - feetPath[i - 1].Z) * (feetPath[i].Z - feetPath[i - 1].Z));
+            if (fallH > stepH + hDist * tanSlope + 1e-3f)
+            {
+                dropPoints.Add((feetPath[i - 1], feetPath[i], fallH));
+                dropList.Add(new JsonObject
+                {
+                    ["x"] = Round(feetPath[i - 1].X), ["y"] = Round(feetPath[i - 1].Y), ["z"] = Round(feetPath[i - 1].Z),
+                    ["landing"] = ToJson(feetPath[i]), ["fall"] = Round(fallH),
+                });
+            }
+        }
+
+        result["drops"] = dropList;
+
         // draw=true: the way, narrow places, start, goal and where it stops as shapes for screenshots (layer capsule-path, see draw)
         if (GetBool(args, "draw", false))
         {
@@ -892,6 +920,8 @@ public static partial class RemoteControl
                 DrawAddShape(layer, "point", ("at", ToJson(to.Value + lift)), ("color", "yellow"), ("label", "to"));
             foreach (var n in (result["narrow"] as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
                 DrawAddShape(layer, "point", ("at", n["at"]!.DeepClone()), ("color", "red"), ("label", $"{n["width"]} m"));
+            foreach (var d in dropPoints)
+                DrawAddShape(layer, "arrow", ("a", ToJson(d.At + lift)), ("b", ToJson(d.Land + lift)), ("color", "orange"), ("width", 3), ("label", $"drop {F(d.Fall)} m"));
             if (result["found"]?.GetValue<bool>() != true && stuckAt is Vector3 stop)
                 DrawAddShape(layer, "sphere", ("center", ToJson(stop + lift)), ("r", 0.4), ("color", "red"), ("label", "stops"));
             result["drawn"] = layer;
@@ -939,6 +969,14 @@ public static partial class RemoteControl
                 var (bx, by) = Px(to ?? (gLo + gHi) / 2);
                 ViewportLabels.Marker(image, (int)bx, (int)by, new Rgba32(80, 160, 255));
                 Label(image, (int)bx, (int)by, "B", new Rgba32(80, 160, 255), used);
+
+                foreach (var d in dropPoints)
+                {
+                    var (x, y) = Px(d.At);
+                    var orange = new Rgba32(255, 150, 30);
+                    ViewportLabels.Marker(image, (int)x, (int)y, orange);
+                    Label(image, (int)x, (int)y, $"drop {F(d.Fall)} m", orange, used);
+                }
 
                 foreach (var (at, text) in drawNarrow)
                 {

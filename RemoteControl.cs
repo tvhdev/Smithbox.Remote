@@ -248,8 +248,10 @@ public static partial class RemoteControl
                       "[number=N | suffix=] [dry=true path=<png>] [maxTries=] [map=]: scatter irregularly (no grid), floor snap, " +
                       "one undo step; dry=true with path= shows the spots in an image",
         ["capsule-path"] = "from=x,y,z (to=x,y,z | toMin=x,y,z toMax=x,y,z) [radius=0.4 height=1.8] [stepHeight=0.45 slope=50] [step=0.25] " +
-                           "[narrow=0.15] [drop=0] [pad=8 | min= max=] [simulate=true] [path=<png> cut= margin=3] [draw=true layer=capsule-path]: path for a capsule " +
-                           "against the collision (A*), narrow spots, getting stuck (Smithbox walk controller), top view; draw=true puts way, narrow spots and goal into the draw layer",
+                           "[narrow=0.15] [maxDrop=0 dropCost=1] [pad=8 | min= max=] [simulate=true] [path=<png> cut= margin=3] [draw=true layer=capsule-path]: path for a capsule " +
+                           "against the collision (A*), narrow spots, getting stuck (Smithbox walk controller), top view; draw=true puts way, narrow spots and goal into the draw layer; " +
+                           "maxDrop=<m> allows jumps down (only where the capsule fits at the take-off and at the landing; dropCost = path cost per metre fallen), drops[] lists x,y,z, landing and fall per jump, marked by draw=true and path= (drop=<m> is the old name); " +
+                           "the search area is only from/to plus pad: for a detour give min=/max= as large as the route",
         ["profile"] = "(points=[[x,y,z],...] | from=x,y,z to=x,y,z) [step=1] [heights=0.5,1.5] [probe=1] [max=30] [path=<png> minWidth= minHead=]: " +
                       "corridor profile per station: floor, left/right, width, head room, slope; table and chart",
         ["draw"] = "[op=add|clear|list|save|load] [shapes=[{\"type\":\"line\",\"a\":[x,y,z],\"b\":[x,y,z],\"color\":\"red\",\"width\":2,\"label\":\"..\"},...]] " +
