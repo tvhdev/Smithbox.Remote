@@ -150,7 +150,7 @@ $R screenshot path=/tmp/shots/b.png labels=true                # part names draw
   model-preview. Each change is one Smithbox action, so undo and redo work as in the editor.
 - Regions and events: region-add, region-move, region-delete, region-new, region-list, event-new, event-set, event-list.
 - Checks: leak-scan (gap mode views: flat render with a magenta background), plan/section, diff, overlap, free-spot, los,
-  capsule-path (walkable path for a capsule over the collision), profile, lightmap-check, texture-check, inspect.
+  capsule-path (walkable path for a capsule over the collision, with `maxDrop=` also across jumps down), profile, lightmap-check, texture-check, inspect.
 - Analysis (see "Analysis commands"): rays (many rays per call), collision-load (use a triangle list as the collision), surface-gap
   (distance of a part's faces to its neighbours), surfaces (planes, open edges, loose pieces), view-parts (which parts a camera sees),
   fall-edges (edges one can fall off), walkable (walkable area and islands), validate (Map Validator checks), `place-on check=true`.
@@ -227,7 +227,7 @@ $R draw op=save file=/tmp/shots/plan.json               # also op=load [keep=tru
 
 Types: `line`, `arrow` (`a`, `b`), `path` (`points`, `closed`), `box` (`min`, `max` or `center`, `size`, `yaw`), `sphere` and `circle`
 (`center`, `r`), `point` (`at`), `text` (`at`, `text`). Every shape takes `color` (red, green, blue, yellow, magenta, cyan, white, orange,
-black, `#rrggbb` or `[r,g,b]`), `width` (1-8), `label` and `layer`. `capsule-path draw=true` puts the way, narrow spots, start, goal and the
+black, `#rrggbb` or `[r,g,b]`), `width` (1-8), `label` and `layer`. `capsule-path draw=true` puts the way, narrow spots, jumps (`drops`), start, goal and the
 place where it stops into the layer `capsule-path`.
 
 ## Analysis commands
@@ -243,6 +243,7 @@ Commands that answer geometry questions inside the running instance, which alrea
 | Place a part and check it in one call | `place-on ... check=true` measures the underside of the placed part like `surface-gap` |
 | Which parts does a camera see, which part is under a pixel | `view-parts pose=<screenshot>_pos.json` or `pos=x,y,z lookat=x,y,z` or `camera=current`; `px=x,y size=1920x1080`: per part `percent, pixels, distMin, distMean, centerPct`, world box (ray grid with occlusion, no screenshot) |
 | Planes, open edges and loose pieces of a part | `surfaces name=^part$ normal=any edges=open components=true` |
+| A route that needs jumps down (ledges, ramps with a drop) | `capsule-path from=x,y,z to=x,y,z maxDrop=4 stepHeight=0.6 min=x,y,z max=x,y,z` (default `maxDrop=0`: walking only; a jump needs room for the capsule at the take-off and at the landing; `dropCost` = path cost per metre fallen so it walks where it can; result `drops[]` with `x, y, z, landing, fall`, marked by `draw=true` and `path=<png>`). The search area is only from/to plus `pad`: for a detour give `min=`/`max=` as large as the route, otherwise it reports "not reachable" |
 | Edges one can fall off | `fall-edges min=x,y,z max=x,y,z minDrop=3 draw=true` (runs of edges with drop height; `draw=true` draws them, see Drawing shapes) |
 | Walkable area, islands, can X be reached from Y | `walkable min=x,y,z max=x,y,z seed=x,y,z` (Recast as in Smithbox's navmesh generator; capsule defaults radius 0.4, height 1.8, climb 0.45 are not checked against any game) |
 | Duplicate EntityIDs, references to missing collision or routes, param references | `validate [map=...] [crossMap=true]` (the checks of Smithbox's Map Validator without the UI) |
