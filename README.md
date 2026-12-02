@@ -103,11 +103,12 @@ Smithbox needs a project in `<smithbox-home>/.local/share/Smithbox/Projects/<GUI
   "DataPath": "/game",
   "ProjectType": 6,
   "AutoSelect": true,
-  "EnableMapEditor": true
+  "EnableMapEditor": true,
+  "EnableParamEditor": true
 }
 ```
 
-`ProjectType` is the number from `ProjectType.cs` (6 = Bloodborne, 8 = Elden Ring, ...). `entrypoint.sh` writes a configuration
+`ProjectType` is the number from `ProjectType.cs` (6 = Bloodborne, 8 = Elden Ring, ...). `EnableParamEditor` loads the param bank; without it (Smithbox's default is false) `validate` cannot check param references and says so in `paramNote`. `entrypoint.sh` writes a configuration
 with `Interface_Scale_by_DPI: false` if there is none (SDL reports no DPI under Xvfb, which would give a font size of 0).
 Smithbox loads the last used project at start; send `wait` before the first real command.
 
