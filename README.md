@@ -35,11 +35,13 @@ Prebuilt `Smithbox.Remote.dll` for the Smithbox version in `SMITHBOX_REF` are on
 Linux). They only work with a Smithbox built from that version. `.github/workflows/release.yml` builds them on a `v*` tag.
 
 Docker image (Linux, CPU rendering with Mesa llvmpipe) and a Windows build of Smithbox with the extension; Smithbox is
-fetched from GitHub at the ref in `SMITHBOX_REF`:
+fetched from GitHub at the ref in `SMITHBOX_REF` (`docker/Dockerfile`):
 
 ```
 ./build.sh        # image smithbox-remote, Windows build in out/win-x64
 ```
+
+To run it in Docker, use `docker/` (compose file, settings in `.env`, see [docker/README.md](docker/README.md)).
 
 Only the extension, with the Smithbox sources in `smithbox/` next to it (or anywhere, with `-p:SmithboxSrc=<Smithbox>/src`):
 
@@ -85,16 +87,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File smithbox-hidden.ps1 close -p
 - The program cannot be seen or clicked while it runs there. To look at it, use `screenshot` through the remote control, or start it normally.
 - Tested with Windows 11; the desktop object lives until the last process on it exits.
 
-Docker (port 7790 inside the container; reach it with `docker exec`):
+Docker: `docker/` has a compose file; fill in `.env` and run `docker compose up -d --build` there
+([docker/README.md](docker/README.md)). The server listens on port 7790 inside the container; `remote.sh` reaches it with
+`SMITHBOX_DOCKER=<container>`. Without compose:
 
 ```
 docker run -d --name sb --user 1000:1000 \
   -v <smithbox-home>:/home/sb -v <project>:/project -v <game-data>:/game:ro \
-  -v <output>:/out -e SMITHBOX_REMOTE_ROOTS=/out \
+  -v <output>:/out -e SMITHBOX_REMOTE_ROOTS=/out -e SMITHBOX_PROJECT_TYPE=BB \
   smithbox-remote --remote-role Docker
 ```
 
-Smithbox needs a project in `<smithbox-home>/.local/share/Smithbox/Projects/<GUID>.json` with container paths, e.g.
+With `SMITHBOX_PROJECT_TYPE` (game name such as `BB` or `ER`, or the number from `ProjectType.cs`) the container writes a
+project for `/project` and `/game` on first start. Without it, Smithbox needs a project in
+`<smithbox-home>/.local/share/Smithbox/Projects/<GUID>.json` with container paths, e.g.
 
 ```json
 {
@@ -109,7 +115,7 @@ Smithbox needs a project in `<smithbox-home>/.local/share/Smithbox/Projects/<GUI
 }
 ```
 
-`ProjectType` is the number from `ProjectType.cs` (6 = Bloodborne, 8 = Elden Ring, ...). `EnableParamEditor` loads the param bank; without it (Smithbox's default is false) `validate` cannot check param references and says so in `paramNote`. `entrypoint.sh` writes a configuration
+`ProjectType` is the number from `ProjectType.cs` (6 = Bloodborne, 8 = Elden Ring, ...). `EnableParamEditor` loads the param bank; without it (Smithbox's default is false) `validate` cannot check param references and says so in `paramNote`. `docker/entrypoint.sh` writes a configuration
 with `Interface_Scale_by_DPI: false` if there is none (SDL reports no DPI under Xvfb, which would give a font size of 0).
 Smithbox loads the last used project at start; send `wait` before the first real command.
 
@@ -200,7 +206,6 @@ show help) over this HTTP API is a short script and needs no change here.
   run and look at the results together rather than one round trip per view.
 - Docker: the server log goes to stdout (`docker logs <container>`, lines with ` remote `: number, command, arguments, result
   and duration); `-e SMITHBOX_REMOTE_LOG=0` turns it off. Idle Smithbox renders continuously and uses about one CPU core.
-- Docker: after `docker restart` Xvfb does not start (stale lock file); create a new container instead.
 - Docker: the first command after start can see a wrong viewport size until the Map Editor is in front.
 - Bloodborne under llvmpipe: with `Viewport_Render_Mode 1` the image can turn white while distance, volumetric and BB fog are on.
 - Modal Smithbox dialogs block the remote control. Builds that have `LightAtlasResolver.DefaultEntryAnswerOverride` let part

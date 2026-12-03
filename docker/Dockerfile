@@ -1,7 +1,8 @@
 # Smithbox with the remote control extension, CPU rendering (Mesa llvmpipe) under Xvfb.
-# Smithbox is fetched from GitHub at the ref in SMITHBOX_REF (a commit, tag such as 2.2.6, or branch such as main). Build from this folder (see build.sh):
-#   docker build --target runtime -t smithbox-remote .
-#   docker build --target win -o out/win-x64 .          (Windows build of Smithbox with the extension)
+# Smithbox is fetched from GitHub at the ref in SMITHBOX_REF (a commit, tag such as 2.2.6, or branch such as main).
+# Build context is the repository root (docker compose in this folder does that, or see ../build.sh):
+#   docker build -f docker/Dockerfile --target runtime -t smithbox-remote .
+#   docker build -f docker/Dockerfile --target win -o out/win-x64 .          (Windows build of Smithbox with the extension)
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS src
 COPY SMITHBOX_REF /remote/SMITHBOX_REF
@@ -31,7 +32,9 @@ RUN apt-get update \
     libx11-6 libxext6 libxrandr2 libxcursor1 libxi6 libxss1 libgl1 curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build-linux /sb/src/Smithbox.Vulkan/bin/Release-linux/net10.0/linux-x64/ /app/
-COPY entrypoint.sh /entrypoint.sh
+COPY docker/entrypoint.sh /entrypoint.sh
+# any user id may own the home volume (compose: SMITHBOX_UID)
+RUN mkdir -p /home/sb && chmod 1777 /home/sb
 ENV VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json HOME=/home/sb DISPLAY=:99 \
     DOTNET_STARTUP_HOOKS=/app/Smithbox.Remote.dll SMITHBOX_REMOTE_PORT=7790
 WORKDIR /app

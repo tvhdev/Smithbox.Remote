@@ -1,0 +1,30 @@
+# Smithbox with the remote control in a container (CPU rendering). Settings in .env (copy .env.example).
+#   docker compose up -d --build
+#   SMITHBOX_DOCKER=smithbox ../remote.sh status
+name: ${CONTAINER_NAME:-smithbox}
+
+services:
+  smithbox:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: runtime
+    image: ${IMAGE:-smithbox-remote}
+    container_name: ${CONTAINER_NAME:-smithbox}
+    user: "${SMITHBOX_UID:-1000}:${SMITHBOX_GID:-1000}"
+    restart: unless-stopped
+    volumes:
+      - smithbox-home:/home/sb
+      - ${PROJECT_DIR:?set PROJECT_DIR in .env}:/project
+      - ${GAME_DATA:?set GAME_DATA in .env}:/game:ro
+      - ${OUTPUT_DIR:-./out}:/out
+    environment:
+      SMITHBOX_REMOTE_ROOTS: /out
+      # host paths of the mounts, for ../remote.sh (Docker Desktop does not report them)
+      SMITHBOX_HOST_MOUNTS: "${PROJECT_DIR}=/project,${GAME_DATA}=/game,${OUTPUT_DIR:-./out}=/out"
+      SMITHBOX_PROJECT_TYPE: ${PROJECT_TYPE:-}
+      SMITHBOX_PROJECT_NAME: ${PROJECT_NAME:-project}
+    command: ["--remote-role", "${CONTAINER_NAME:-smithbox}"]
+
+volumes:
+  smithbox-home:

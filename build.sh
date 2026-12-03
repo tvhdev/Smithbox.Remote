@@ -3,7 +3,7 @@
 # Smithbox is fetched at the ref in SMITHBOX_REF (commit, tag or branch).
 set -euo pipefail
 cd "$(dirname "$0")"
-docker build --target runtime -t smithbox-remote .
+docker build -f docker/Dockerfile --target runtime -t smithbox-remote .
 rm -rf out/win-x64
-docker build --target win -o out/win-x64 .
+docker build -f docker/Dockerfile --target win -o out/win-x64 .
 echo "Done: image smithbox-remote, Windows build in $(pwd)/out/win-x64"

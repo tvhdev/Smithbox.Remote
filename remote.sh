@@ -19,7 +19,24 @@ shift
 wsl=${SMITHBOX_REMOTE_WSL:-0}
 mounts=()
 if [[ -n "${SMITHBOX_DOCKER:-}" ]]; then
-    IFS=',' read -ra mounts <<< "${SMITHBOX_DOCKER_MOUNTS:-$(docker inspect -f '{{range .Mounts}}{{.Source}}={{.Destination}},{{end}}' "$SMITHBOX_DOCKER" 2>/dev/null || true)}"
+    # host=container pairs: SMITHBOX_DOCKER_MOUNTS, else SMITHBOX_HOST_MOUNTS in the container (set by docker/compose.yaml; relative
+    # host paths are relative to the compose folder), else the container's bind mounts (Docker Desktop shows internal paths there)
+    m=${SMITHBOX_DOCKER_MOUNTS:-}
+    if [[ -z "$m" ]]; then
+        m=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SMITHBOX_DOCKER" 2>/dev/null | sed -n 's/^SMITHBOX_HOST_MOUNTS=//p' || true)
+        if [[ -n "$m" ]]; then
+            wd=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$SMITHBOX_DOCKER" 2>/dev/null || true)
+            IFS=',' read -ra pairs <<< "$m"; m=""
+            for pr in "${pairs[@]}"; do
+                [[ -z "$pr" ]] && continue
+                h=${pr%%=*}; [[ "$h" != /* && -n "$wd" ]] && h=$(realpath -m "$wd/$h")
+                m+="$h=${pr#*=},"
+            done
+        else
+            m=$(docker inspect -f '{{range .Mounts}}{{.Source}}={{.Destination}},{{end}}' "$SMITHBOX_DOCKER" 2>/dev/null || true)
+        fi
+    fi
+    IFS=',' read -ra mounts <<< "$m"
 fi
 
 # host path -> container path (longest matching bind mount); unchanged when no mount matches
@@ -47,7 +64,10 @@ for kv in "$@"; do
         # a Windows path (C:\...) or UNC path is passed on as it is
         if [[ ! "$val" =~ ^([A-Za-z]:|\\\\) ]]; then
             [[ "$val" == /* ]] || val=$PWD/$val
-            if [[ -n "${SMITHBOX_DOCKER:-}" ]]; then val=$(to_container "$val")
+            if [[ -n "${SMITHBOX_DOCKER:-}" ]]; then
+                c=$(to_container "$val")
+                [[ "$c" == "$val" && ${#mounts[@]} -gt 0 ]] && echo "remote.sh: $key=$val is under no mount of $SMITHBOX_DOCKER (stays inside the container)" >&2
+                val=$c
             elif [[ "$wsl" == 1 ]]; then val=$(wslpath -w "$val"); fi
         fi
     fi
