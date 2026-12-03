@@ -31,12 +31,12 @@ public static partial class RemoteControl
     private static IEnumerator SurfaceGap(JsonObject args, JsonObject result)
     {
         var view = GetView();
-        var pattern = new Regex(RequireString(args, "name"), RegexOptions.IgnoreCase);
+        var pattern = Rx(RequireString(args, "name"));
         var side = (GetString(args, "side") ?? "both").ToLowerInvariant();
         var step = Math.Max(0.02f, GetFloat(args, "step", 0.25f));
         var max = GetFloat(args, "max", 1.0f);
         var min = GetFloat(args, "min", -0.3f);
-        var skip = GetString(args, "skip") is string sk ? new Regex(sk, RegexOptions.IgnoreCase) : null;
+        var skip = GetString(args, "skip") is string sk ? Rx(sk) : null;
         var limit = (int)GetFloat(args, "limit", 10);
         var maxSamples = Math.Max(1000f, GetFloat(args, "maxSamples", 30000));
         var types = ParseTypes(GetString(args, "types"), "MapPiece", "Object", "DummyObject");
