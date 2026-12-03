@@ -36,6 +36,7 @@ public static partial class RemoteControl
     /// <summary>
     ///     collision-load dir=&lt;folder&gt; [maxDist=0] | collision-load clear=true. Reads &lt;dir&gt;/*.txt: one triangle per line in
     ///     world coordinates (9 numbers, optionally as 10th the part number in teile.json, format {"teile":[...]} or [...]; -1 = no part). One mesh per file and part.
+    ///     objects=true|&lt;regex model&gt; adds the objects of the loaded maps as boxes, boxes=&lt;file|[...]&gt; axis-aligned boxes; without dir= they are added to the current collision.
     /// </summary>
     private static IEnumerator CollisionLoad(JsonObject args, JsonObject result)
     {
@@ -52,14 +53,141 @@ public static partial class RemoteControl
             yield break;
         }
 
-        var dir = RequireString(args, "dir");
-        if (!Directory.Exists(dir))
+        var dir = GetString(args, "dir");
+        var objectsArg = GetString(args, "objects");
+        var boxesArg = args["boxes"];
+        if (dir == null && objectsArg == null && boxesArg == null)
+            throw new RemoteException("Missing argument 'dir' (or objects=/boxes=)");
+        if (dir != null && !Directory.Exists(dir))
             throw new RemoteException($"dir not found: {dir}");
 
         // kollwacht --coldir <folder> writes <folder>/nachher and <folder>/vorher: without own files, nachher is used
-        if (Directory.GetFiles(dir, "*.txt").Length == 0 && Directory.Exists(Path.Combine(dir, "nachher")))
+        if (dir != null && Directory.GetFiles(dir, "*.txt").Length == 0 && Directory.Exists(Path.Combine(dir, "nachher")))
             dir = Path.Combine(dir, "nachher");
 
+        var set = new FirstPersonCollisionSet();
+        var files = new JsonArray();
+        var watch = Stopwatch.StartNew();
+        long total = 0;
+        string source;
+
+        if (dir == null)
+        {
+            // without dir=: the current collision (maps or an already loaded folder) plus objects/boxes; boxes added earlier are dropped
+            var ec = EnsureCollision(view, 300);
+            while (ec.MoveNext())
+                yield return null;
+            foreach (var m in world.Current.Meshes.Where(m => m.Source == null || !m.Source.StartsWith("boxes:", StringComparison.Ordinal)))
+            {
+                set.Add(m);
+                total += m.Tree?.TriangleCount ?? 0;
+            }
+            source = (CollisionOverrideSource ?? "maps").Split(" + ")[0];
+        }
+        else
+        {
+            foreach (var y in LoadColdir(dir, set, files, n => total += n))
+                yield return y;
+            source = dir;
+        }
+
+        // Objects as boxes (model box with the part's rotation), boxes= as axis-aligned boxes
+        var boxes = new List<(string Name, Vector3[] Corners)>();
+        if (objectsArg != null)
+        {
+            var modelRx = objectsArg is "true" or "1" ? null : Rx(objectsArg);
+            var skipRx = GetString(args, "objectsSkip") is string sk ? Rx(sk) : null;
+            var minHeight = GetFloat(args, "objectsMinHeight", 0);
+            // Objects with their own collision (asset meshes of the map collision) get no box without objectsAll=true
+            var withCollision = GetBool(args, "objectsAll", false) ? new HashSet<string>()
+                : set.Meshes.Where(m => m.Kind == FirstPersonMeshKind.Asset && m.PartName != null).Select(m => m.PartName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var skippedWithCollision = 0;
+            var scene = new MeshScene(view, null, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Object" });
+            foreach (var it in scene.Items)
+            {
+                if (modelRx != null && !modelRx.IsMatch(it.Model ?? ""))
+                    continue;
+                if (skipRx != null && (skipRx.IsMatch(it.Ent.Name ?? "") || skipRx.IsMatch(it.Model ?? "")))
+                    continue;
+                if (it.WMax.Y - it.WMin.Y < minHeight)
+                    continue;
+                if (withCollision.Contains(it.Ent.Name ?? ""))
+                {
+                    skippedWithCollision++;
+                    continue;
+                }
+                var (lo, hi) = (it.LMin, it.LMax);
+                boxes.Add(("OBJ_" + it.Ent.Name, new[]
+                {
+                    new Vector3(lo.X, lo.Y, lo.Z), new Vector3(hi.X, lo.Y, lo.Z), new Vector3(hi.X, lo.Y, hi.Z), new Vector3(lo.X, lo.Y, hi.Z),
+                    new Vector3(lo.X, hi.Y, lo.Z), new Vector3(hi.X, hi.Y, lo.Z), new Vector3(hi.X, hi.Y, hi.Z), new Vector3(lo.X, hi.Y, hi.Z),
+                }.Select(c => Vector3.Transform(c, it.World)).ToArray()));
+            }
+
+            result["objectsWithCollision"] = skippedWithCollision;
+        }
+
+        if (boxesArg != null)
+        {
+            var doc = boxesArg is JsonValue bv && bv.TryGetValue<string>(out var bt)
+                ? JsonNode.Parse(bt.TrimStart().StartsWith('[') || bt.TrimStart().StartsWith('{') ? bt : File.ReadAllText(bt))
+                : boxesArg;
+            var k = 0;
+            foreach (var b in doc as JsonArray ?? throw new RemoteException("boxes must be a list of {name, min, max}"))
+            {
+                var lo = Vec3(b["min"]);
+                var hi = Vec3(b["max"]);
+                (lo, hi) = (Vector3.Min(lo, hi), Vector3.Max(lo, hi));
+                boxes.Add(("BOX_" + (b["name"]?.ToString() ?? $"#{k}"), new[]
+                {
+                    new Vector3(lo.X, lo.Y, lo.Z), new Vector3(hi.X, lo.Y, lo.Z), new Vector3(hi.X, lo.Y, hi.Z), new Vector3(lo.X, lo.Y, hi.Z),
+                    new Vector3(lo.X, hi.Y, lo.Z), new Vector3(hi.X, hi.Y, lo.Z), new Vector3(hi.X, hi.Y, hi.Z), new Vector3(lo.X, hi.Y, hi.Z),
+                }));
+                k++;
+            }
+        }
+
+        foreach (var (name, c) in boxes)
+        {
+            var tris = new List<Vector3>(36);
+            foreach (var q in new[] { (0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0) })
+                tris.AddRange(new[] { c[q.Item1], c[q.Item2], c[q.Item3], c[q.Item1], c[q.Item3], c[q.Item4] });
+            set.Add(new FirstPersonMesh
+            {
+                Kind = FirstPersonMeshKind.Map, MapId = "boxes", PartName = name, Source = "boxes:" + name, World = Matrix4x4.Identity,
+                Tree = new FirstPersonTriangleTree(tris),
+            });
+            total += 12;
+        }
+
+        if (boxes.Count > 0)
+            result["boxes"] = new JsonObject { ["count"] = boxes.Count, ["names"] = new JsonArray(boxes.Take(50).Select(b => (JsonNode)b.Name).ToArray()) };
+
+        if (set.Meshes.Count == 0)
+            throw new RemoteException($"no triangles in {dir} (*.txt with 9 numbers per row)");
+
+        CollisionOverride = set;
+        CollisionOverrideSource = boxes.Count > 0 ? source + " + boxes" : source;
+        ApplyCollisionOverride(world);
+
+        result["source"] = CollisionOverrideSource;
+        result["triangles"] = total;
+        result["meshes"] = set.Meshes.Count;
+        result["files"] = files;
+        result["ms"] = watch.ElapsedMilliseconds;
+        if (set.GetBounds(out var min, out var max))
+        {
+            result["min"] = ToJson(min);
+            result["max"] = ToJson(max);
+        }
+
+        result["note"] = "capsule-path, floor, ray, los, rays, free-spot, profile, scatter, place-on now compute against this collision; " +
+                         "collision-load clear=true returns to the collision of the maps";
+    }
+
+    /// <summary>Reads the *.txt of a collision folder (one mesh per file and part) into set</summary>
+    private static IEnumerable<object> LoadColdir(string dir, FirstPersonCollisionSet set, JsonArray files, Action<long> added)
+    {
         string[] names = null;
         var namesFile = Path.Combine(dir, "teile.json");
         if (File.Exists(namesFile))
@@ -68,11 +196,6 @@ public static partial class RemoteControl
             var arr = doc as JsonArray ?? (doc as JsonObject)?["teile"] as JsonArray;
             names = arr?.Select(x => x?.ToString()).ToArray();
         }
-
-        var set = new FirstPersonCollisionSet();
-        var files = new JsonArray();
-        var watch = Stopwatch.StartNew();
-        long total = 0;
 
         foreach (var path in Directory.GetFiles(dir, "*.txt").OrderBy(p => p, StringComparer.Ordinal))
         {
@@ -114,30 +237,9 @@ public static partial class RemoteControl
                 yield return null;
             }
 
-            total += count;
+            added(count);
             files.Add(new JsonObject { ["file"] = stem, ["triangles"] = count, ["meshes"] = groups.Count });
         }
-
-        if (set.Meshes.Count == 0)
-            throw new RemoteException($"no triangles in {dir} (*.txt with 9 numbers per row)");
-
-        CollisionOverride = set;
-        CollisionOverrideSource = dir;
-        ApplyCollisionOverride(world);
-
-        result["source"] = dir;
-        result["triangles"] = total;
-        result["meshes"] = set.Meshes.Count;
-        result["files"] = files;
-        result["ms"] = watch.ElapsedMilliseconds;
-        if (set.GetBounds(out var min, out var max))
-        {
-            result["min"] = ToJson(min);
-            result["max"] = ToJson(max);
-        }
-
-        result["note"] = "capsule-path, floor, ray, los, rays, free-spot, profile, scatter, place-on now compute against this collision; " +
-                         "collision-load clear=true returns to the collision of the maps";
     }
 
     private static int ParseRow(string line, float[] into)

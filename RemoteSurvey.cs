@@ -39,9 +39,11 @@ public static partial class RemoteControl
     private struct MeshHit
     {
         public MeshItem Item;
-        public Vector3 Point, Normal;
+        public Vector3 Point, Normal;   // Normal always faces the ray
+        public Vector3 Face;            // front side of the face (FLVER winding: the cross product points inward, the front side is the opposite; a mirrored scale does not change that)
         public float Distance;
         public bool BoxOnly;
+        public bool Back;               // the ray hits the back face (invisible in game, back faces are not drawn)
     }
 
     // FLVER triangle trees in model space, per map/model (objects: obj/model)
@@ -192,15 +194,44 @@ public static partial class RemoteControl
 
                 var n = Vector3.TransformNormal(tree.Normal(tri), it.InvT);
                 n = n.LengthSquared() > 0 ? Vector3.Normalize(n) : -dir;
+                var face = -n;
                 if (Vector3.Dot(n, dir) > 0)
                     n = -n;
 
                 best = t;
                 found = true;
-                hit = new MeshHit { Item = it, Point = origin + dir * t, Normal = n, Distance = t };
+                hit = new MeshHit { Item = it, Point = origin + dir * t, Normal = n, Face = face, Distance = t, Back = Vector3.Dot(face, dir) > 0 };
             }
 
             return found;
+        }
+
+        /// <summary>
+        ///     As the game draws: back faces are skipped (up to maxBacks), front = the first front face behind them; backs = the skipped back faces
+        /// </summary>
+        public bool RayCastCulled(Vector3 origin, Vector3 dir, float max, Func<MeshItem, bool> skip, List<MeshHit> backs, out MeshHit front, int maxBacks = 4)
+        {
+            dir = Vector3.Normalize(dir);
+            var travelled = 0f;
+            var o = origin;
+            for (var k = 0; k <= maxBacks; k++)
+            {
+                if (!RayCast(o, dir, max - travelled, skip, false, out var h))
+                    break;
+                h.Distance += travelled;
+                if (!h.Back)
+                {
+                    front = h;
+                    return true;
+                }
+
+                backs?.Add(h);
+                travelled = h.Distance + 0.005f;
+                o = origin + dir * travelled;
+            }
+
+            front = default;
+            return false;
         }
 
         /// <summary>All parts whose triangles cross the segment (minT to max), each with its first intersection</summary>
@@ -410,65 +441,14 @@ public static partial class RemoteControl
         if ((long)nx * nz > maxNodes)
             throw new RemoteException($"Search area {nx} x {nz} cells, more than maxNodes={maxNodes}: give min=/max= or a larger step=");
 
-        var set = new FirstPersonCollisionSet();
-        view.FirstPersonCollision.Current.CopyNearby(lo - new Vector3(2), hi + new Vector3(2), set);
+        var grid = new CapsuleGrid(view.FirstPersonCollision.Current, lo, hi, res, radius, height, stepH, slopeDeg, drop, dropCost);
+        var set = grid.Set;
+        var settings = grid.Settings;
+        var tanSlope = grid.TanSlope;
+        var upper = grid.Upper;
 
-        var settings = FirstPersonMoveSettings.Default;
-        settings.StepHeight = stepH;
-        settings.MaxSlopeCos = MathF.Cos(slopeDeg * Deg);
-        var tanSlope = MathF.Tan(slopeDeg * Deg);
-        // The part above the step height: what is lower is stepped onto, as the walking controller does
-        var upper = new FirstPersonCapsule(radius, MathF.Max(2 * radius + 0.01f, height - stepH));
-
-        var floors = new Dictionary<long, float[]>();
-        var fits = new Dictionary<(int, int, int), bool>();
-
-        Vector3 Pos(int ix, int iz, float y) => new(lo.X + ix * res, y, lo.Z + iz * res);
-        int YKey(float y) => (int)MathF.Round(y * 4);
-
-        float[] FloorsAt(int ix, int iz)
-        {
-            var key = (long)ix * nz + iz;
-            if (floors.TryGetValue(key, out var f))
-                return f;
-
-            var list = new List<float>();
-            var o = new Vector3(lo.X + ix * res, hi.Y, lo.Z + iz * res);
-            for (var k = 0; k < 24 && o.Y > lo.Y; k++)
-            {
-                if (!set.RayCast(o, -Vector3.UnitY, o.Y - lo.Y, out var h))
-                    break;
-                if (settings.CanStandOn(h))
-                    list.Add(h.Point.Y);
-                o = h.Point - new Vector3(0, 0.02f, 0);
-            }
-
-            return floors[key] = list.ToArray();
-        }
-
-        bool Fits(int ix, int iz, float y)
-        {
-            var k = (ix, iz, YKey(y));
-            if (fits.TryGetValue(k, out var ok))
-                return ok;
-
-            ok = !upper.Overlaps(set, Pos(ix, iz, y + 0.02f + stepH), 0.02f, out _);
-            fits[k] = ok;
-            return ok;
-        }
-
-        float FloorNear(int ix, int iz, float y, float up, float down)
-        {
-            var best = float.NaN;
-            foreach (var fy in FloorsAt(ix, iz))
-            {
-                var dy = fy - y;
-                if (dy <= up && dy >= -down && (float.IsNaN(best) || MathF.Abs(dy) < MathF.Abs(best - y)))
-                    best = fy;
-            }
-
-            return best;
-        }
+        Vector3 Pos(int ix, int iz, float y) => grid.Pos(ix, iz, y);
+        float[] FloorsAt(int ix, int iz) => grid.FloorsAt(ix, iz);
 
         bool IsGoal(Vector3 p) => p.X >= gLo.X && p.X <= gHi.X && p.Z >= gLo.Z && p.Z <= gHi.Z && p.Y >= gLo.Y && p.Y <= gHi.Y;
 
@@ -495,25 +475,7 @@ public static partial class RemoteControl
         // Start: the floor below from, in the nearest cell where the capsule fits
         var six = (int)MathF.Round((from.X - lo.X) / res);
         var siz = (int)MathF.Round((from.Z - lo.Z) / res);
-        int startX = -1, startZ = -1;
-        var startY = float.NaN;
-        var ring = (int)MathF.Ceiling(2 * radius / res);
-
-        for (var r = 0; r <= ring && float.IsNaN(startY); r++)
-        {
-            for (var dx = -r; dx <= r && float.IsNaN(startY); dx++)
-            for (var dz = -r; dz <= r && float.IsNaN(startY); dz++)
-            {
-                if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != r)
-                    continue;
-                int ix = six + dx, iz = siz + dz;
-                if (ix < 0 || iz < 0 || ix >= nx || iz >= nz)
-                    continue;
-                var fy = FloorsAt(ix, iz).Where(y => y <= from.Y + 0.5f).DefaultIfEmpty(float.NaN).Max();
-                if (!float.IsNaN(fy) && Fits(ix, iz, fy))
-                    (startX, startZ, startY) = (ix, iz, fy);
-            }
-        }
+        grid.FindStart(from, out var startX, out var startZ, out var startY);
 
         result["capsule"] = new JsonObject { ["radius"] = radius, ["height"] = height, ["stepHeight"] = stepH, ["slope"] = slopeDeg, ["maxDrop"] = drop };
 
@@ -532,134 +494,16 @@ public static partial class RemoteControl
         }
 
         // A* over the cells; a node is a floor of a cell where the capsule fits
-        var nodes = new List<(int Ix, int Iz, float Y, float G, int Parent)> { (startX, startZ, startY, 0, -1) };
-        var index = new Dictionary<(int, int, int), int> { [(startX, startZ, YKey(startY))] = 0 };
-        var closed = new HashSet<int>();
-        var open = new PriorityQueue<int, float>();
-        open.Enqueue(0, H(Pos(startX, startZ, startY)));
-        var dirs = new (int, int)[] { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1) };
-        int goal = -1, bestNode = 0, expanded = 0;
-        var bestH = float.MaxValue;
-
-        while (open.TryDequeue(out var id, out _))
-        {
-            if (!closed.Add(id))
-                continue;
-
-            var n = nodes[id];
-            var p = Pos(n.Ix, n.Iz, n.Y);
-
-            if (IsGoal(p))
-            {
-                goal = id;
-                break;
-            }
-
-            var hn = H(p);
-            if (hn < bestH)
-            {
-                bestH = hn;
-                bestNode = id;
-            }
-
-            if (++expanded > maxNodes)
-                break;
-
-            if (expanded % 1500 == 0)
-                yield return null;
-
-            foreach (var (dx, dz) in dirs)
-            {
-                int jx = n.Ix + dx, jz = n.Iz + dz;
-                if (jx < 0 || jz < 0 || jx >= nx || jz >= nz)
-                    continue;
-
-                var diagonal = dx != 0 && dz != 0;
-                var hd = res * (diagonal ? 1.41421f : 1f);
-                var up = stepH + hd * tanSlope;
-                var fy = FloorNear(jx, jz, n.Y, up, up + drop);
-
-                if (float.IsNaN(fy) || !Fits(jx, jz, fy))
-                    continue;
-
-                // A jump down (more than walking allows): the capsule must also fit at the destination cell at the height it leaves from
-                var fall = n.Y - fy;
-                var isDrop = fall > up + 1e-3f;
-                if (isDrop && !Fits(jx, jz, n.Y))
-                    continue;
-
-                // No cutting corners: both cells beside a diagonal step must be walkable too
-                if (diagonal)
-                {
-                    var a = FloorNear(n.Ix + dx, n.Iz, n.Y, up, up + drop);
-                    var b = FloorNear(n.Ix, n.Iz + dz, n.Y, up, up + drop);
-                    if (float.IsNaN(a) || float.IsNaN(b) || !Fits(n.Ix + dx, n.Iz, a) || !Fits(n.Ix, n.Iz + dz, b))
-                        continue;
-                }
-
-                var key = (jx, jz, YKey(fy));
-                var g = n.G + MathF.Sqrt(hd * hd + (fy - n.Y) * (fy - n.Y)) + (isDrop ? fall * dropCost : 0f);
-
-                if (index.TryGetValue(key, out var jid))
-                {
-                    if (closed.Contains(jid) || nodes[jid].G <= g)
-                        continue;
-                    nodes[jid] = (jx, jz, fy, g, id);
-                }
-                else
-                {
-                    jid = nodes.Count;
-                    nodes.Add((jx, jz, fy, g, id));
-                    index[key] = jid;
-                }
-
-                open.Enqueue(jid, g + H(Pos(jx, jz, fy)));
-            }
-        }
+        var search = new CapsuleSearch();
+        var searchRun = grid.Search(new[] { (startX, startZ, startY) }, IsGoal, H, maxNodes, search);
+        while (searchRun.MoveNext())
+            yield return null;
+        var nodes = search.Nodes;
+        int goal = search.Goal, bestNode = search.Best, expanded = search.Expanded;
+        var bestH = search.BestH;
 
         result["explored"] = expanded;
         result["cells"] = new JsonArray(nx, nz);
-
-        // Room beside the capsule: rays across the walking direction (45 to 135 degrees off it), so steps ahead or behind
-        // don't count as narrow
-        float Clearance(Vector3 feet, Vector3 along, out string part, out Vector3 point)
-        {
-            var best = radius + 2f;
-            part = null;
-            point = feet;
-            var baseAngle = MathF.Atan2(along.X, along.Z);
-            foreach (var hy in new[] { stepH + 0.25f, height * 0.5f, height - 0.1f })
-            {
-                foreach (var off in new[] { 45f, 67.5f, 90f, 112.5f, 135f, -45f, -67.5f, -90f, -112.5f, -135f })
-                {
-                    var a = baseAngle + off * Deg;
-                    if (set.RayCast(feet + new Vector3(0, hy, 0), new Vector3(MathF.Sin(a), 0, MathF.Cos(a)), best, out var h) && h.Distance < best)
-                    {
-                        best = h.Distance;
-                        part = h.Mesh?.PartName;
-                        point = h.Point;
-                    }
-                }
-            }
-
-            return best - radius;
-        }
-
-        (float Dist, string Part) Side(Vector3 feet, Vector3 dir)
-        {
-            var best = 20f;
-            string part = null;
-            foreach (var hy in new[] { stepH + 0.25f, height * 0.5f })
-            {
-                if (set.RayCast(feet + new Vector3(0, hy, 0), dir, best, out var h) && h.Distance < best)
-                {
-                    best = h.Distance;
-                    part = h.Mesh?.PartName;
-                }
-            }
-
-            return (best, part);
-        }
 
         var feetPath = new List<Vector3>();
         var drawNarrow = new List<(Vector3 At, string Text)>();
@@ -680,152 +524,26 @@ public static partial class RemoteControl
             }
 
             // Narrow places: nodes where the room beside the capsule is below narrow, grouped
-            var clear = new List<(float c, string part, Vector3 pt)>();
-            for (var i = 0; i < feetPath.Count; i++)
-            {
-                var a = feetPath[Math.Max(0, i - 2)];
-                var b = feetPath[Math.Min(feetPath.Count - 1, i + 2)];
-                var along = new Vector3(b.X - a.X, 0, b.Z - a.Z);
-                var c = Clearance(feetPath[i], along.LengthSquared() > 1e-6f ? Vector3.Normalize(along) : Vector3.UnitZ, out var part, out var pt);
-                clear.Add((c, part, pt));
-            }
-            var narrowList = new JsonArray();
-            var minClear = clear.Count > 0 ? clear.Min(c => c.c) : 0;
-
-            for (var i = 0; i < clear.Count; i++)
-            {
-                if (clear[i].c >= narrow)
-                    continue;
-
-                var j = i;
-                while (j + 1 < clear.Count && clear[j + 1].c < narrow)
-                    j++;
-
-                var k = Enumerable.Range(i, j - i + 1).OrderBy(x => clear[x].c).First();
-                var a = feetPath[Math.Max(0, k - 2)];
-                var b = feetPath[Math.Min(feetPath.Count - 1, k + 2)];
-                var d = new Vector3(b.X - a.X, 0, b.Z - a.Z);
-                d = d.LengthSquared() > 1e-6f ? Vector3.Normalize(d) : Vector3.UnitZ;
-                var right = new Vector3(d.Z, 0, -d.X);
-                var l = Side(feetPath[k], -right);
-                var r = Side(feetPath[k], right);
-                var span = 0f;
-                for (var x = i + 1; x <= j; x++)
-                    span += Vector3.Distance(feetPath[x - 1], feetPath[x]);
-
-                narrowList.Add(new JsonObject
-                {
-                    ["at"] = ToJson(feetPath[k]),
-                    ["clearance"] = Round(clear[k].c),
-                    ["width"] = Round(l.Dist + r.Dist),
-                    ["left"] = new JsonObject { ["dist"] = Round(l.Dist), ["part"] = l.Part },
-                    ["right"] = new JsonObject { ["dist"] = Round(r.Dist), ["part"] = r.Part },
-                    ["nearest"] = new JsonObject { ["part"] = clear[k].part, ["point"] = ToJson(clear[k].pt) },
-                    ["length"] = Round(span),
-                });
-                drawNarrow.Add((feetPath[k], $"{F(l.Dist + r.Dist)} m"));
-                i = j;
-            }
-
-            var points = new JsonArray();
-            var since = 1e9f;
-            for (var i = 0; i < feetPath.Count; i++)
-            {
-                since += i > 0 ? Vector3.Distance(feetPath[i - 1], feetPath[i]) : 0;
-                if (since >= 0.5f || i == feetPath.Count - 1)
-                {
-                    points.Add(ToJson(feetPath[i]));
-                    since = 0;
-                }
-            }
+            var (narrowList, minClear) = grid.NarrowOf(feetPath, narrow);
+            foreach (var n in narrowList.OfType<JsonObject>())
+                drawNarrow.Add((GetVector(n, "at").Value, $"{F((float)(double)n["width"])} m"));
 
             result["found"] = true;
             result["length"] = Round(length);
             result["maxStep"] = Round(maxRise);
             result["minClearance"] = Round(minClear);
-            result["path"] = points;
+            result["path"] = CapsuleGrid.SamplePath(feetPath);
             result["narrow"] = narrowList;
 
             // Walk it with Smithbox's first person controller (the same capsule): where does it get stuck?
             if (GetBool(args, "simulate", true))
             {
-                var waypoints = new List<Vector3>();
-                var acc = 0f;
-                for (var i = 1; i < feetPath.Count; i++)
-                {
-                    acc += Vector3.Distance(feetPath[i - 1], feetPath[i]);
-                    if (acc >= 1f || i == feetPath.Count - 1)
-                    {
-                        waypoints.Add(feetPath[i]);
-                        acc = 0;
-                    }
-                }
-
-                var ctrl = new FirstPersonController(new FirstPersonCapsule(radius, height), settings);
-                ctrl.Reset(feetPath[0] + new Vector3(0, 0.05f, 0));
-                var status = "arrived";
-                var wi = 0;
-                var steps = 0;
-                var bestD = float.MaxValue;
-                var sinceBest = 0;
-
-                while (wi < waypoints.Count)
-                {
-                    var target = waypoints[wi];
-                    var d = target - ctrl.Feet;
-                    d.Y = 0;
-                    var dist = d.Length();
-
-                    if (dist < 0.3f)
-                    {
-                        wi++;
-                        bestD = float.MaxValue;
-                        sinceBest = 0;
-                        continue;
-                    }
-
-                    if (dist < bestD - 0.03f)
-                    {
-                        bestD = dist;
-                        sinceBest = 0;
-                    }
-                    else if (++sinceBest > 60)
-                    {
-                        status = "stuck";
-                        break;
-                    }
-
-                    ctrl.Step(set, new FirstPersonInput { Move = d / dist });
-
-                    if (ctrl.Feet.Y < target.Y - 4)
-                    {
-                        status = "fell";
-                        break;
-                    }
-
-                    if (++steps > 30000)
-                    {
-                        status = "aborted";
-                        break;
-                    }
-
-                    if (steps % 300 == 0)
-                        yield return null;
-                }
-
-                var sim = new JsonObject
-                {
-                    ["status"] = status, ["steps"] = steps, ["seconds"] = Round(steps / 60f), ["at"] = ToJson(ctrl.Feet),
-                    ["waypoint"] = wi, ["waypoints"] = waypoints.Count,
-                };
-
-                if (status != "arrived")
-                {
-                    var c = CapsuleContact(set, ctrl.Feet + new Vector3(0, 0.01f, 0), radius + 0.05f, height);
-                    sim["contact"] = new JsonObject { ["part"] = c.Part, ["point"] = ToJson(c.Point), ["depth"] = Round(c.Depth) };
-                    stuckAt = ctrl.Feet;
-                }
-
+                var sim = new JsonObject();
+                var simRun = grid.Simulate(feetPath, sim);
+                while (simRun.MoveNext())
+                    yield return null;
+                if ((string)sim["status"] != "arrived")
+                    stuckAt = GetVector(sim, "at");
                 result["simulate"] = sim;
             }
         }
@@ -835,47 +553,7 @@ public static partial class RemoteControl
             var n = nodes[bestNode];
             var p = Pos(n.Ix, n.Iz, n.Y);
             var target = Vector3.Clamp(p, gLo, gHi);
-            var d = new Vector3(target.X - p.X, 0, target.Z - p.Z);
-            var blocked = new JsonObject { ["reason"] = expanded > maxNodes ? "maxNodes reached" : "goal not reachable" };
-
-            if (d.LengthSquared() > 1e-6f)
-            {
-                d = Vector3.Normalize(d);
-                var y = p.Y;
-                for (var s = 0.1f; s <= 3f; s += 0.1f)
-                {
-                    var q = p + d * s;
-                    var up = stepH + 0.1f * tanSlope;
-                    var floorOk = set.RayCast(new Vector3(q.X, y + up + 0.1f, q.Z), -Vector3.UnitY, 2 * up + 0.3f + drop, out var fh);
-
-                    if (!floorOk)
-                    {
-                        blocked["reason"] = "no floor";
-                        blocked["point"] = ToJson(new Vector3(q.X, y, q.Z));
-                        break;
-                    }
-
-                    if (!settings.CanStandOn(fh))
-                    {
-                        blocked["reason"] = "too steep or slippery";
-                        blocked["point"] = ToJson(fh.Point);
-                        blocked["part"] = fh.Mesh?.PartName;
-                        break;
-                    }
-
-                    var c = CapsuleContact(set, new Vector3(q.X, fh.Point.Y + 0.02f + stepH, q.Z), radius, upper.Height);
-                    if (c.Depth > 0.02f)
-                    {
-                        blocked["reason"] = "capsule collides";
-                        blocked["point"] = ToJson(c.Point);
-                        blocked["part"] = c.Part;
-                        blocked["depth"] = Round(c.Depth);
-                        break;
-                    }
-
-                    y = fh.Point.Y;
-                }
-            }
+            var blocked = grid.Blocked(p, target, expanded > maxNodes ? "maxNodes reached" : "goal not reachable");
 
             result["found"] = false;
             result["closest"] = ToJson(p);
@@ -889,21 +567,12 @@ public static partial class RemoteControl
 
         // Jumps on the path: a step down by more than walking allows (stepHeight plus slope over the horizontal distance)
         var dropList = new JsonArray();
-        var dropPoints = new List<(Vector3 At, Vector3 Land, float Fall)>();
-        for (var i = 1; i < feetPath.Count; i++)
-        {
-            var fallH = feetPath[i - 1].Y - feetPath[i].Y;
-            var hDist = MathF.Sqrt((feetPath[i].X - feetPath[i - 1].X) * (feetPath[i].X - feetPath[i - 1].X) + (feetPath[i].Z - feetPath[i - 1].Z) * (feetPath[i].Z - feetPath[i - 1].Z));
-            if (fallH > stepH + hDist * tanSlope + 1e-3f)
+        var dropPoints = grid.DropsOf(feetPath);
+        foreach (var dp in dropPoints)
+            dropList.Add(new JsonObject
             {
-                dropPoints.Add((feetPath[i - 1], feetPath[i], fallH));
-                dropList.Add(new JsonObject
-                {
-                    ["x"] = Round(feetPath[i - 1].X), ["y"] = Round(feetPath[i - 1].Y), ["z"] = Round(feetPath[i - 1].Z),
-                    ["landing"] = ToJson(feetPath[i]), ["fall"] = Round(fallH),
-                });
-            }
-        }
+                ["x"] = Round(dp.At.X), ["y"] = Round(dp.At.Y), ["z"] = Round(dp.At.Z), ["landing"] = ToJson(dp.Land), ["fall"] = Round(dp.Fall),
+            });
 
         result["drops"] = dropList;
 

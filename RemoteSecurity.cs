@@ -26,7 +26,10 @@ namespace StudioCore.Utilities.Remote;
 public static partial class RemoteControl
 {
     // Every argument that names a file or folder
-    private static readonly string[] PathKeys = { "path", "dir", "file", "faces", "ref", "out", "before", "after", "pose" };
+    private static readonly string[] PathKeys = { "path", "dir", "file", "faces", "ref", "out", "before", "after", "pose", "poses", "along", "boxes", "expected" };
+
+    // Arguments that take a file or the JSON itself; inline JSON (starting with [ or {) is not a path
+    private static readonly string[] JsonOrPathKeys = { "poses", "along", "boxes" };
 
     /// <summary>A regular expression from an argument, case-insensitive, with a match timeout</summary>
     private static Regex Rx(string pattern) => new(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
@@ -82,12 +85,10 @@ public static partial class RemoteControl
             if (key == "dir" && System.Text.RegularExpressions.Regex.IsMatch(value, @"^\s*[-+0-9.eE]+\s*(,\s*[-+0-9.eE]+\s*){2}$"))
                 continue;
 
-            var full = RealPath(value) ?? throw new RemoteException($"{key}= must be an absolute path");
-            var roots = AllowedRoots(key == "ref");
+            if (JsonOrPathKeys.Contains(key) && value.TrimStart() is { Length: > 0 } t && (t[0] == '[' || t[0] == '{'))
+                continue;
 
-            if (!roots.Any(r => IsInside(full, r)))
-                throw new RemoteException($"{key}= is outside the allowed folders ({string.Join(", ", roots)}); " +
-                                          "add more with --remote-roots or SMITHBOX_REMOTE_ROOTS");
+            CheckPath(key, value);
         }
 
         if (command == "cfg" && GetString(args, "value") is string v && LooksLikePath(v) && IsStringSetting(GetString(args, "name")))
@@ -95,6 +96,17 @@ public static partial class RemoteControl
 
         if (command == "command" && GetString(args, "cmd") is string cmd && !cmd.StartsWith("map/", StringComparison.Ordinal))
             throw new RemoteException("command only takes Map Editor commands (map/...)");
+    }
+
+    /// <summary>Throws unless the path is absolute and inside the allowed folders; also for paths found inside other arguments</summary>
+    private static void CheckPath(string key, string value)
+    {
+        var full = RealPath(value) ?? throw new RemoteException($"{key}: '{value}' must be an absolute path");
+        var roots = AllowedRoots(key == "ref");
+
+        if (!roots.Any(r => IsInside(full, r)))
+            throw new RemoteException($"{key}= is outside the allowed folders ({string.Join(", ", roots)}); " +
+                                      "add more with --remote-roots or SMITHBOX_REMOTE_ROOTS");
     }
 
     private static List<string> AllowedRoots(bool gameData)

@@ -24,8 +24,9 @@ Files: `RemoteControl.cs` (server, basic commands, help texts), `RemoteDesigner.
 `RemoteTools.cs` (checks, search, MSB data), `RemoteEntries.cs` (regions, events, inspect, bookmarks), `RemoteSurvey.cs`
 (render mesh rays, capsule-path, profile, scatter), `RemoteMedia.cs` (batch, shot-compare, flythrough),
 `ViewportLabels.cs` (part names drawn into screenshots), `RemoteDraw.cs` (draw), `RemoteRays.cs` (rays), `RemoteSurfaceGap.cs`,
-`RemoteSurfaces.cs`, `RemoteViewParts.cs`, `RemoteFallEdges.cs`, `RemoteWalkable.cs`, `RemoteValidate.cs`, `RemoteCollisionLoad.cs`
-(analysis commands, see below), `RemoteSecurity.cs` (caller and path checks); `smithbox-hidden.ps1` (Windows: start on an invisible desktop).
+`RemoteSurfaces.cs`, `RemoteViewParts.cs`, `RemoteFallEdges.cs`, `RemoteWalkable.cs`, `RemoteValidate.cs`, `RemoteCollisionLoad.cs`,
+`RemoteCapsuleBatch.cs`, `RemoteModelReload.cs` (analysis commands, see below), `RemoteCapsule.cs` (capsule grid and search shared by
+capsule-path, capsule-path-batch, reach and fall-edges), `RemoteSecurity.cs` (caller and path checks); `smithbox-hidden.ps1` (Windows: start on an invisible desktop).
 
 ## Build
 
@@ -145,7 +146,7 @@ $R screenshot path=/tmp/shots/b.png labels=true                # part names draw
 
 ### Commands
 
-- Basics: status, projects, project-load, maps, map-load, map-unload, map-save, wait, camera, select, frame, entities, cfg,
+- Basics: status, projects, project-load, maps, map-load, map-unload, map-save, model-reload, wait, camera, select, frame, entities, cfg,
   cfg-list, window, command (a Map Editor command such as map/select/...), screenshot, log, filter.
 - Parts: part-list, part-add, part-move, part-delete, group-copy, place-on, align, set, floor, ray, bbox, pick, undo, redo,
   model-preview. Each change is one Smithbox action, so undo and redo work as in the editor.
@@ -154,7 +155,8 @@ $R screenshot path=/tmp/shots/b.png labels=true                # part names draw
   capsule-path (walkable path for a capsule over the collision, with `maxDrop=` also across jumps down), profile, lightmap-check, texture-check, inspect.
 - Analysis (see "Analysis commands"): rays (many rays per call), collision-load (use a triangle list as the collision), surface-gap
   (distance of a part's faces to its neighbours), surfaces (planes, open edges, loose pieces), view-parts (which parts a camera sees),
-  fall-edges (edges one can fall off), walkable (walkable area and islands), validate (Map Validator checks), `place-on check=true`.
+  fall-edges (edges one can fall off), walkable (walkable area and islands), validate (Map Validator checks), capsule-path-batch
+  (many capsule paths per call), reach (everything a capsule reaches from start points), `place-on check=true`.
 - Overlay: draw (shapes in world coordinates drawn onto screenshots, see below).
 - Search: find-model, model-search.
 - MSB edits as data: ops-mark, ops-export, ops-apply.
@@ -239,19 +241,30 @@ Commands that answer geometry questions inside the running instance, which alrea
 | Question | Command (example) |
 |---|---|
 | Many rays: lines of sight, ground at many points, wall distances | `rays file=rays.json target=both out=result.json` (each ray `{from,to}`, `{from,dir,max}` or `{x,z,y}`; result in columns `free, dist, part, point, normal`, with render meshes also `freeRender, ...`; 20,000 rays in about 1 s on a GPU instance) |
+| Rays without writing a list | `rays grid='{"plane":"y","at":50,"min":[0,0],"max":[10,10],"step":0.25}'` (rays from a grid in a plane, columns `row, col`), `pairs='{"from":[[x,y,z],..],"to":"@/abs/points.json","maxDist":20}'` (every point A to every B, `fromIndex, toIndex`), `fan='{"points":[..],"dirs":16,"heights":[0.5,1,1.7],"max":1.5}'` (horizontal rays around each point, `point, height, angle`) |
+| Layers along a ray, back faces | `rays ... hits=all` (all hits per ray: `hits[[dist,part]]`, `hitsRender[[dist,part,back]]`); `cull=report` (`backRender`: first render hit is a back face, `faceRender`: its front side); `cull=back` (the ray passes through back faces as in the game, up to 4; `backRender[[dist,part]]`, `throughBack`) |
 | Run the collision commands against another triangle list (for example a simulated build) | `collision-load dir=<folder>` (`*.txt`, 9 numbers per row = one triangle in world coordinates, optional 10th = part index into `teile.json` `{"teile":[...]}`), `collision-load clear=true`; `capsule-path`, `floor`, `ray`, `los`, `rays`, `free-spot`, `profile`, `scatter` and `place-on` then use it; `status` shows `collisionSource` |
+| Treat objects or extra boxes as collision | `collision-load objects=true` (or `objects=<regex model>`, `objectsSkip=<regex>`, `objectsMinHeight=`): the objects of the loaded maps as boxes (model box with the part's rotation, named `OBJ_<part>`; objects that already have collision only with `objectsAll=true`); `boxes=<file>` or `boxes=[{name,min,max}]` adds axis-aligned boxes (`BOX_<name>`). Without `dir=` they are added to the current collision, a repeated call replaces them |
 | Does a part stand on something, float, intrude, leave a gap to a facade | `surface-gap name=^part$ side=-y` (also `both`, `front`, `back`, `x,y,z`): area per distance class 0-1.2 / 1.2-2.5 / 2.5-5 / 5-10 / 10-100 cm, `sunk`, `nothing`, neighbours hit |
 | Place a part and check it in one call | `place-on ... check=true` measures the underside of the placed part like `surface-gap` |
 | Which parts does a camera see, which part is under a pixel | `view-parts pose=<screenshot>_pos.json` or `pos=x,y,z lookat=x,y,z` or `camera=current`; `px=x,y size=1920x1080`: per part `percent, pixels, distMin, distMean, centerPct`, world box (ray grid with occlusion, no screenshot) |
-| Planes, open edges and loose pieces of a part | `surfaces name=^part$ normal=any edges=open components=true` |
+| What the game shows without back faces, several views at once | `view-parts ... backfaces=true` (back faces are not drawn, as in game: per part `backPercent` and `behind`, what is seen through it); `poses=<list.json>` (pose files and `{name,pos,dir|lookat}`) or `pos=x,y,z yaws=0,90,180,270 [pitch=0]`: `views[]` per view and `partsAll` (in how many views, `percentMax`, `bestView`) |
+| Planes, open edges and loose pieces of a part | `surfaces name=^part$ normal=any edges=open components=true`; `frame=local` in the model frame, `model=<map>/<model>` for an original model without a placed part, `byMesh=true` per mesh with material and diffuse texture |
+| What of another part sits inside this part's box | `surfaces name=^part$ pair=<regex>` (triangles of the other parts inside the box with `inBox`, `area`, `depth`/`depthSide`/`deepest` = penetration to the nearest box side) |
+| Find parts by type, model, description or position | `part-list types=Object model=^o12 desc=<regex> near=x,y,z radius=10` (sorted by distance) or `min=x,y,z max=x,y,z`; `box=true` tests and returns the world box of the render mesh |
 | A route that needs jumps down (ledges, ramps with a drop) | `capsule-path from=x,y,z to=x,y,z maxDrop=4 stepHeight=0.6 min=x,y,z max=x,y,z` (default `maxDrop=0`: walking only; a jump needs room for the capsule at the take-off and at the landing; `dropCost` = path cost per metre fallen so it walks where it can; result `drops[]` with `x, y, z, landing, fall`, marked by `draw=true` and `path=<png>`). The search area is only from/to plus `pad`: for a detour give `min=`/`max=` as large as the route, otherwise it reports "not reachable" |
-| Edges one can fall off | `fall-edges min=x,y,z max=x,y,z minDrop=3 draw=true` (runs of edges with drop height; `draw=true` draws them, see Drawing shapes) |
+| Many routes in one call, regression against an earlier run | `capsule-path-batch file=ways.json maxDrop=4 out=result.json` (`{"ways":[{"name","from","to","part"}],"player":{"radius","height","tolerance"}}`; one flood per distinct start, all goals from it; per way `found, length, drops[]`, or `closest, closestDistance, blocked{reason,part,point}`); `reverse=true` checks each way backwards, `single=true` one A* search per way, `radius=0.4,0.6` one run per radius, `paths=true`, `narrow=true`, `simulate=true` (walks it with the walking controller), `strict=true` (a start off valid floor counts as not found), `expected=<earlier out file>` lists what changed |
+| Everything reachable from a point | `reach seed=x,y,z[;x,y,z] maxDrop=4` (`states, areaM2, min/max, atFieldBorder`; `out=` all reached foot points) |
+| Edges one can fall off | `fall-edges min=x,y,z max=x,y,z minDrop=3 draw=true` (runs of edges with drop height; `draw=true` draws them, see Drawing shapes); `seed=x,y,z` only edges on ground reachable from there; `along=<paths.json> dist=5` only edges near paths (for example `capsule-path-batch out=` with `paths=true`); `wall=true` drops edges with a wall or railing behind and narrow gaps |
+| A replaced FLVER on disk | `model-reload [model=<regex>]` clears the cached triangles of the analysis commands; the rendered image is not reloaded |
 | Walkable area, islands, can X be reached from Y | `walkable min=x,y,z max=x,y,z seed=x,y,z` (Recast as in Smithbox's navmesh generator; capsule defaults radius 0.4, height 1.8, climb 0.45 are not checked against any game) |
 | Duplicate EntityIDs, references to missing collision or routes, param references | `validate [map=...] [crossMap=true]` (the checks of Smithbox's Map Validator without the UI) |
 
-Notes: `surface-gap`, `surfaces` and `view-parts` use the render meshes (FLVER triangles), not the collision. Faces wound inwards (normal pointing into the
-model) are detected with a short ray and flipped. Long commands compute in time slices that follow the frame time, so a slow software renderer
-does not stall them. New file arguments (`file=`, `dir=`, `out=`, `pose=`) go through the same folder check as every other path (see Security).
+Notes: `surface-gap`, `surfaces` and `view-parts` use the render meshes (FLVER triangles), not the collision. In `surface-gap`, faces wound inwards
+(normal pointing into the model) are detected with a short ray and flipped; `surfaces`, `view-parts backfaces=true` and `rays cull=` take the front
+side from the FLVER winding (the cross product (b-a)x(c-a) points inward, also with a mirrored scale). Long commands compute in time slices that follow the frame time, so a slow software renderer
+does not stall them. New file arguments (`file=`, `dir=`, `out=`, `pose=`, `poses=` and the pose files listed in it, `along=`, `boxes=`, `expected=`, `@file` in `rays` pairs/fan)
+go through the same folder check as every other path (see Security); inline JSON values are not paths.
 
 ## Security
 
@@ -261,7 +274,8 @@ On top of that (`RemoteSecurity.cs`):
 - **No web pages:** requests with a `Host` other than `127.0.0.1`/`localhost`/`[::1]` and the port (DNS rebinding), with an
   `Origin` header, or with `Sec-Fetch-Site` other than `none` are refused with HTTP 403. curl and scripts send none of these;
   a URL typed into the browser's address bar still works.
-- **Files only in allowed folders:** every file argument (`path`, `dir`, `file`, `faces`, `ref`, `out`, `before`, `after`)
+- **Files only in allowed folders:** every file argument (`path`, `dir`, `file`, `faces`, `ref`, `out`, `before`, `after`, `pose`,
+  `poses`, `along`, `boxes`, `expected`, and file names inside arguments such as `poses=` lists or `@file` in `rays`)
   must be an absolute path inside the loaded project, the system temp folder, or a folder given with
   `--remote-roots <dirs>` / `SMITHBOX_REMOTE_ROOTS` (separated by `;` on Windows, `:` elsewhere). `ref=` may also read from
   the game data. `..` and symbolic links are resolved before the check.

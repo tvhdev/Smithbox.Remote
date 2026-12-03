@@ -79,6 +79,7 @@ public static partial class RemoteControl
         ["maps"] = Maps,
         ["map-load"] = MapLoad,
         ["map-unload"] = MapUnload,
+        ["model-reload"] = ModelReload,
         ["wait"] = Wait,
         ["camera"] = Camera,
         ["select"] = Select,
@@ -121,6 +122,8 @@ public static partial class RemoteControl
         ["free-spot"] = FreeSpot,
         ["los"] = Los,
         ["rays"] = Rays,
+        ["capsule-path-batch"] = CapsulePathBatch,
+        ["reach"] = Reach,
         ["collision-load"] = CollisionLoad,
         ["surface-gap"] = SurfaceGap,
         ["surfaces"] = Surfaces,
@@ -156,12 +159,13 @@ public static partial class RemoteControl
         ["project-load"] = "name=<project|GUID> [timeout=900]",
         ["map-load"] = "map=<id> [wait=true timeout=600]",
         ["map-unload"] = "map=<id> | all=true [force=true]",
+        ["model-reload"] = "[model=<regex>]: clear the cached FLVER triangles (rays, view-parts, overlap, surface-gap, place-on hit=mesh read a replaced FLVER again afterwards); not the renderer resources, the window image is unchecked",
         ["camera"] = "[pos=x,y,z] [lookat=x,y,z | dir=x,y,z | rot=p,y,r] [fov=] [mode=Perspective|Orthographic] [orthoSize=]",
         ["screenshot"] = "path=<absolute> [settle=10] [labels=true labelTypes=MapPiece,Object labelFilter=<regex> " +
                          "labelVisible=true labelMax=200 labelScale=1]: viewport image, with labels=true part names in the image " +
                          "(labelVisible: only those visible per render mesh) " +
                          "(selection yellow) and list labels[] with pixel positions",
-        ["part-list"] = "[map=] [filter=<regex>]",
+        ["part-list"] = "[map=] [filter=<regex name>] [types=<regex type, e.g. MapPiece|Object>] [model=<regex>] [desc=<regex Description>] [min=x,y,z max=x,y,z | near=x,y,z radius=10] [box=true] [limit=5000]: parts with map, name, model, type, pos, rot, scale, desc (sorted by distance with near=); box/radius test the position, with box=true the world box of the render mesh (box{min,max,size} in the result)",
         ["part-add"] = "from=<map>/<part> [name=new] [pos=x,y,z] [rot=x,y,z] [snap=true] [map=target] [keepEntityId] [addAtlas] " +
                        "[keepSource]: copy (one undo step)",
         ["part-move"] = "name=<part> [pos=x,y,z] [rot=x,y,z] [dpos=dx,dy,dz] [drot=dx,dy,dz] [local=true] [scale=s|x,y,z] " +
@@ -209,21 +213,44 @@ public static partial class RemoteControl
                       "[minDepth=0.05] [limit=50]: coplanar faces (FLVER triangles, only the part inside the box) and interpenetrating parts",
         ["free-spot"] = "min=x,y,z max=x,y,z (size=x,y,z | from=<map>/<part>) [step=0.5] [clearance=0.1] [wall=true] " +
                         "[yaws=0,90] [limit=20]: find a free, level spot",
-        ["rays"] = "(file=<rays.json> | rays=[...]) [target=collision|mesh|both] [skip=<regex>] [types=MapPiece,Object] [out=<result.json>] [all=true]: " +
+        ["rays"] = "(file=<rays.json> | rays=[...] | grid={plane:x|y|z,at,min:[a,b],max:[a,b],step:0.25,dir:[..],range:100} | pairs={from:[[x,y,z]..]|@a.json,to:..,maxDist:20} | fan={points:..|@p.json,dirs:16,heights:[0.5,1,1.7],max:1.5}) " +
+                   "[target=collision|mesh|both] [skip=<regex>] [types=MapPiece,Object] [out=<result.json>] [all=true] [hits=all maxHits=16] [cull=back|report]: " +
+                   "grid: rays from a grid in a plane (plane y: col = x, row = z; x: col = z, row = y; z: col = x, row = y; columns row/col, grid{rows,cols}); pairs: lines of sight from every point A to every B up to maxDist (fromIndex/toIndex); " +
+                   "fan: per point and height dirs horizontal rays up to max (point/height/angle, angle 0 = +z, 90 = +x); hits=all: all hits per ray as hits[[dist,part]] or hitsRender[[dist,part,back]]; " +
+                   "cull=report: backRender (first render hit is a back face) and faceRender (front side of the face); cull=back: the ray passes through back faces as in game (up to 4), backRender[[dist,part]], throughBack = number of such rays; " +
                    "many rays in one call; each ray {from,to} (line of sight), {from,dir,max} (first hit) or {x,z[,y=1000]} (ground); optional part= (does not block). " +
                    "Result in columns: free, dist, part, point, normal (collision), with mesh also freeRender, distRender, partRender, pointRender, normalRender; out= is required above 5000 rays",
-        ["collision-load"] = "dir=<folder> | clear=true: use a triangle list instead of the map collision (<folder>/*.txt, 9 numbers per row = one triangle in world coordinates, optional 10th = part index into teile.json {\"teile\":[...]}); " +
+        ["collision-load"] = "dir=<folder> | clear=true | [dir=] objects=true|<regex model> [objectsSkip=<regex>] [objectsMinHeight=0] [objectsAll=false] [boxes=<boxes.json>]: use a triangle list instead of the map collision (<folder>/*.txt, 9 numbers per row = one triangle in world coordinates, optional 10th = part index into teile.json {\"teile\":[...]}); " +
+                             "plus the objects of the loaded maps as boxes (model box with the part's rotation, part name OBJ_<name>; objects with their own collision in the map collision only with objectsAll=true, count in objectsWithCollision) and boxes= as axis-aligned boxes [{name,min,max}] (BOX_<name>); " +
+                             "without dir= they are added to the current collision (maps or an already loaded folder), a repeated call replaces the boxes; " +
                              "capsule-path, floor, ray, los, rays, free-spot, profile, scatter and place-on then run against it; status shows collisionSource",
         ["surface-gap"] = "name=<part|regex> [side=both|front|back|-y|+y|-x|+x|-z|+z|x,y,z] [step=0.25] [max=1.0] [min=-0.3] [skip=<regex>] [types=MapPiece,Object] [limit=10] [maxSamples=30000] [timeout=120]: " +
                           "distance from a part's faces to the render meshes of its neighbours (one ray per grid point along the face normal or a fixed direction); " +
                           "per part and side: area in m2 by distance (0-1.2cm touching, 1.2-2.5, 2.5-5, 5-10, 10-100cm, sunk = neighbour behind the face, nothing), neighbours hit, minGap",
-        ["surfaces"] = "name=<part|regex> [min=x,y,z max=x,y,z] [normal=any|up|down|+x|-x|+y|-y|+z|-z|x,y,z] [bin=0.05] [limit=12] [edges=open] [components=true] [types=MapPiece,Object]: " +
-                       "the planes of a part per direction (position, area, extent); edges=open lists open edges, components=true the connected pieces (loose ones first)",
-        ["view-parts"] = "(pose=<screenshot_pos.json> | pos=x,y,z (lookat=x,y,z | dir=x,y,z) | camera=current) [fov=40] [grid=160x90] [maxdist=200] [types=MapPiece,Object,...] [filter=<regex>] [limit=30] [px=x,y;x,y size=1920x1080]: " +
-                         "which parts a camera sees (ray grid against the render meshes with occlusion, no screenshot): per part percent, pixels, distMin/distMean, centerPct, world box; px= gives the part under image pixels",
-        ["fall-edges"] = "min=x,y,z max=x,y,z [minDrop=3] [probe=0.25] [rise=0.5] [normalY=0.5] [limit=50] [draw=true] [out=<file.json>]: outer edges of walkable collision (normal Y >= normalY) with at least minDrop m of drop behind them (or no ground), as runs of edges; draw=true draws them in red (layer fall-edges); uses the current collision, also from collision-load",
+        ["surfaces"] = "(name=<part|regex> | model=<map>/<model>|obj/<oNNNNNN>) [frame=world|local] [min=x,y,z max=x,y,z] [normal=any|up|down|+x|-x|+y|-y|+z|-z|x,y,z] [bin=0.05] [limit=12] [edges=open] [components=true] [byMesh=true] [pair=<regex part B>] [pairMax=50] [types=MapPiece,Object]: " +
+                       "the planes of a part per direction (position, area, extent; direction = front side by FLVER winding); edges=open lists open edges, components=true the connected pieces (loose ones first); " +
+                       "frame=local: in the model frame (the box is then local too); model=: the original model without a placed part (always local); byMesh=true: planes per mesh with material and texture (diffuse), plus meshes[]; " +
+                       "pair=: triangles of other parts inside this part's box (min/max, else the model box with frame=local, else the world box) with inBox, area, depth/depthSide/deepest (penetration depth to the nearest box side), normals per axis; only parts whose world box touches the box",
+        ["view-parts"] = "(pose=<screenshot_pos.json> | poses=<list.json> | pos=x,y,z (lookat=x,y,z | dir=x,y,z | yaws=0,60,.. [pitch=0]) | camera=current) [fov=40] [grid=160x90] [maxdist=200] [types=MapPiece,Object,...] [filter=<regex>] [limit=30] [px=x,y;x,y size=1920x1080] [backfaces=true]: " +
+                         "which parts a camera sees (ray grid against the render meshes with occlusion, no screenshot): per part percent, pixels, distMin/distMean, centerPct, world box; px= gives the part under image pixels; " +
+                         "backfaces=true: back faces are not drawn, as in game; per part backPercent and behind (what is seen through the back face), overall backPercent/backParts; " +
+                         "several views in one call: poses= (list of pose files and {name,pos,dir|lookat}) or yaws= (look around from pos, 0 = +z, 90 = +x): views[] per view, partsAll (part, in how many views, percentMax, bestView)",
+        ["fall-edges"] = "min=x,y,z max=x,y,z [minDrop=3] [probe=0.25] [rise=0.5] [normalY=0.5] [limit=50] [draw=true] [out=<file.json>] [seed=x,y,z;... maxDrop=4 stepHeight=0.6 pad=25] [along=<paths.json> dist=5] [wall=true wallDist=0.5 wallHeights=0.3,0.9,1.5 gap=0.5]: " +
+                         "along= only edges at most dist m (3D) from a path (polylines from capsule-path-batch out= with paths=true, or lists [[x,y,z],..]; without min/max the box is the paths' box + dist), runs[].paths names the paths; " +
+                         "wall=true drops edges with a wall or railing in the body band up to wallDist behind the edge, and gaps (ground again gap m further, +-0.6 m), counts in wall{}; " +
+                         "seed= only counts edges on ground the capsule reaches from the seed points (flood as in reach). Outer edges of walkable collision (normal Y >= normalY) with at least minDrop m of drop behind them (or no ground), as runs of edges; draw=true draws them in red (layer fall-edges); uses the current collision, also from collision-load",
         ["walkable"] = "min=x,y,z max=x,y,z [radius=0.4] [height=1.8] [climb=0.45] [slope=50] [cell=0.2] [seed=x,y,z] [limit=20] [draw=true]: walkable area of the current collision in the box (Recast, as Smithbox's navmesh generator), islands with area and box, with seed= the island of the start point; capsule values are defaults, not checked against any game",
         ["validate"] = "[map=<name>] [checks=entity,reference,param] [crossMap=true] [limit=100]: the checks of Smithbox's Map Validator without the UI: duplicate EntityIDs (per map, crossMap over all loaded), CollisionName/UnkHitName/WalkRouteName references to missing parts, param references (NpcThinkParam, NpcParam, CharaInitParam when the param bank is loaded)",
+        ["capsule-path-batch"] = "file=<ways.json> [maxDrop=4 stepHeight=0.6 slope=50 radius=0.4[,0.6] height= tolerance=0.75 yTolerance=1.5] [reverse=true] [pad=25] [filter=<regex>] [cover=true] [strict=true] [single=true] [paths=true] [narrow=true|<m>] [simulate=true] [expected=<old.json> lengthTolerance=1] [maxCells=2500000 maxNodes=2500000] [out=<json>] [limit=40]: " +
+                                 "many ways in one call ({ways:[{name,part,from,to}],player:{radius,height,tolerance}} or a plain list of ways); one full flood per distinct start over the way points plus pad, all goals from it; " +
+                                 "a goal counts as reached at a cell within tolerance and |dy| < yTolerance; per way found/length/drops[] or closest, closestDistance, blocked{reason,part,point}; startShift when the start had to be moved; " +
+                                 "single=true: one A* search per way in the field start+goal +-pad instead of one flood per start (faster with many distinct starts, same results); radius=0.4,0.6: one run per radius, names get ' r0.6'; " +
+                                 "paths=true: path[] (foot points every 0.5 m); narrow=true (0.15 m) or narrow=<m>: narrow[] and minClearance as in capsule-path; simulate=true: walk the way with the walking controller (simulate.status, simulateNotArrived); " +
+                                 "expected=<earlier out file>: diff with the changes per way (found, length > lengthTolerance, drops, narrow, minClearance > 0.1, simulate.status), onlyBefore/onlyNow; " +
+                                 "cover=true: five floor rays per cell instead of one (gaps narrower than a cell, e.g. between stair treads, do not make the cell floorless; about 5 times slower); " +
+                                 "strict=true: a start that is not on valid floor of its own cell (floor within stepHeight, capsule fits) counts as not found instead of being moved; reverse=true also checks every way backwards ('name [back]'); memory shows managedMB/privateMB/workingSetMB",
+        ["reach"] = "seed=x,y,z[;x,y,z] [maxDrop=4 stepHeight=0.6 slope=50 radius=0.4 height=1.8] [pad=25 | min= max=] [maxNodes=2500000] [out=<json>]: everything the capsule reaches from the seed points " +
+                    "(full flood, state = cell + height): states, areaM2, min/max, truncated, atFieldBorder; out= all reached foot points",
         ["los"] = "from=x,y,z (to=x,y,z | part=<name>): line of sight against collision (free), plus the render meshes it crosses " +
                   "(boxes, freeRender; hulls it runs inside don't count)",
         ["lightmap-check"] = "[map=] [filter=<regex>]: MapPieces without a lightmap in game (name from map code + model + BTAB atlas)",
@@ -1886,29 +1913,81 @@ public static partial class RemoteControl
         }
     }
 
+    /// <summary>
+    ///     part-list [map=] [filter=&lt;regex name&gt;] [types=&lt;regex type&gt;] [model=&lt;regex&gt;] [desc=&lt;regex Description&gt;] [min=x,y,z max=x,y,z | near=x,y,z radius=10]
+    ///     [box=true] [limit=5000]: parts with position, rotation, scale; box/radius test the position, with box=true the world box of the render mesh (intersects the box)
+    ///     and the world box in the result
+    /// </summary>
     private static IEnumerator PartList(JsonObject args, JsonObject result)
     {
         var view = GetView();
-        var filter = GetString(args, "filter");
-        var regex = filter != null ? Rx(filter) : null;
+        Regex Arg(string name) => GetString(args, name) is string f ? Rx(f) : null;
+        var regex = Arg("filter");
+        var types = Arg("types");
+        var model = Arg("model");
+        var desc = Arg("desc");
+        var withBox = GetBool(args, "box", false);
+        var limit = (int)GetFloat(args, "limit", 5000);
+        var qMin = GetVector(args, "min");
+        var qMax = GetVector(args, "max");
+        var near = GetVector(args, "near");
+        var radius = GetFloat(args, "radius", 10);
+        if ((qMin == null) != (qMax == null))
+            throw new RemoteException("Give both min= and max=");
+        if (qMin is Vector3 a0 && qMax is Vector3 b0)
+            (qMin, qMax) = (Vector3.Min(a0, b0), Vector3.Max(a0, b0));
+
         var maps = Has(args, "map")
             ? new List<MapContainer> { RequireLoadedMap(view, GetString(args, "map")) }
             : LoadedMaps(view.Editor.Project).Select(m => m.Value).ToList();
 
-        var list = new JsonArray();
+        var rows = new List<(float Dist, JsonObject Row)>();
+        var total = 0;
 
         foreach (var container in maps)
         {
             foreach (var ent in container.Objects.OfType<MsbEntity>().ToList())
             {
-                if (ent.WrappedObject is not IMsbPart || (regex != null && !regex.IsMatch(ent.Name ?? "")))
+                if (ent.WrappedObject is not IMsbPart part || (regex != null && !regex.IsMatch(ent.Name ?? "")))
+                    continue;
+                if (types != null && !types.IsMatch(ent.WrappedObject.GetType().Name))
+                    continue;
+                if (model != null && !model.IsMatch(part.ModelName ?? ""))
+                    continue;
+                var description = ent.WrappedObject.GetType().GetProperty("Description")?.GetValue(ent.WrappedObject) as string;
+                if (desc != null && !desc.IsMatch(description ?? ""))
                     continue;
 
-                list.Add(DescribePart(ent));
+                var pos = GetPartVector(ent, "Position");
+                Veldrid.Utilities.BoundingBox? bounds = withBox && ent.RenderSceneMesh != null ? ent.RenderSceneMesh.GetBounds() : null;
+                var bMin = bounds?.Min ?? pos;
+                var bMax = bounds?.Max ?? pos;
+
+                if (qMin is Vector3 lo && qMax is Vector3 hi &&
+                    (bMax.X < lo.X || bMin.X > hi.X || bMax.Y < lo.Y || bMin.Y > hi.Y || bMax.Z < lo.Z || bMin.Z > hi.Z))
+                    continue;
+                if (near is Vector3 c && Vector3.Distance(Vector3.Clamp(c, bMin, bMax), c) > radius)
+                    continue;
+
+                total++;
+                if (near == null && rows.Count >= limit)
+                    continue;
+                var row = DescribePart(ent);
+                if (!string.IsNullOrEmpty(description))
+                    row["desc"] = description;
+                if (withBox)
+                    row["box"] = bounds is Veldrid.Utilities.BoundingBox bb ? new JsonObject { ["min"] = ToJson(bb.Min), ["max"] = ToJson(bb.Max), ["size"] = ToJson(bb.Max - bb.Min) } : null;
+                var dist = near is Vector3 c2 ? Vector3.Distance(Vector3.Clamp(c2, bMin, bMax), c2) : 0f;
+                if (near != null)
+                    row["distance"] = Round(dist);
+                rows.Add((dist, row));
             }
         }
 
-        result["total"] = list.Count;
+        var list = new JsonArray(rows.OrderBy(r => r.Dist).Take(limit).Select(r => (JsonNode)r.Row).ToArray());
+        result["total"] = total;
+        if (total > list.Count)
+            result["note"] = $"only the first {limit} of {total} parts; raise limit=";
         result["parts"] = list;
         yield break;
     }
