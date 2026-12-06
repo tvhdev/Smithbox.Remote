@@ -6,9 +6,9 @@ line of sight or gap scans, without clicking through the UI.
 
 It is a separate assembly, `Smithbox.Remote.dll`, that is loaded into an unchanged [Smithbox](https://github.com/vawser/Smithbox)
 at start-up. Without a port it does nothing. It is not part of Smithbox and not maintained by Smithbox's author; it builds
-against the Smithbox version in `SMITHBOX_REF` (a commit, tag or branch). It needs `Smithbox.FrameUpdated` and
-`VulkanViewport.Snapshot`, which are on Smithbox's `main` since 2026-11-19 and not yet in a release (2.2.6 is from
-2026-09-20 and lacks them, along with the collision and lightmap classes the checks use).
+against the Smithbox version in `SMITHBOX_REF` (a commit, tag or branch), currently the release **Smithbox 3.0.0**
+(2026-11-29). It needs `Smithbox.FrameUpdated` and `VulkanViewport.Snapshot`, which Smithbox has since 3.0.0; 2.2.6 and older
+lack them, along with the collision and lightmap classes the checks use.
 
 ## How it attaches
 
@@ -33,6 +33,14 @@ capsule-path, capsule-path-batch, reach and fall-edges), `RemoteSecurity.cs` (ca
 Prebuilt `Smithbox.Remote.dll` for the Smithbox version in `SMITHBOX_REF` are on the
 [releases page](https://github.com/tvhdev/Smithbox.Remote/releases) (zip for Windows with `Smithbox-Remote.cmd`, tar.gz for
 Linux). They only work with a Smithbox built from that version. `.github/workflows/release.yml` builds them on a `v*` tag.
+
+| Smithbox.Remote | Smithbox |
+| --- | --- |
+| v1.0 | 3.0.0 (the official release, `Smithbox.Vulkan.exe` from Smithbox's releases page) |
+
+For a newer Smithbox `main`, build the extension yourself against that commit (`-p:SmithboxSrc=`, see below). Smithbox `main`
+after 3.0.0 keeps its settings and project list in `%LocalAppData%\Smithbox\v3` (Linux `~/.local/share/Smithbox/v3`), copied from
+`Smithbox\` on its first start; 3.0.0 still uses `Smithbox\` itself.
 
 Docker image (Linux, CPU rendering with Mesa llvmpipe) and a Windows build of Smithbox with the extension; Smithbox is
 fetched from GitHub at the ref in `SMITHBOX_REF` (`docker/Dockerfile`):
@@ -100,7 +108,8 @@ docker run -d --name sb --user 1000:1000 \
 
 With `SMITHBOX_PROJECT_TYPE` (game name such as `BB` or `ER`, or the number from `ProjectType.cs`) the container writes a
 project for `/project` and `/game` on first start. Without it, Smithbox needs a project in
-`<smithbox-home>/.local/share/Smithbox/Projects/<GUID>.json` with container paths, e.g.
+`<smithbox-home>/.local/share/Smithbox/Projects/<GUID>.json` (Smithbox main after 2026-11-30: `Smithbox/v3/Projects/`, copied from
+`Smithbox/` on its first start) with container paths, e.g.
 
 ```json
 {

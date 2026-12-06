@@ -1,6 +1,9 @@
 #!/bin/sh
 # Starts Xvfb directly (xvfb-run hangs in the container), then Smithbox. Arguments go to Smithbox (e.g. --remote-role Docker).
-SB="$HOME/.local/share/Smithbox"
+# Smithbox main since 2026-11-30 keeps settings and projects in Smithbox/v3, copied from Smithbox/ on its first start;
+# 3.0.0 and older use Smithbox/ itself. Written to Smithbox/, and to v3 as well once it exists.
+setup() {
+SB="$1"
 CFG="$SB/Configuration/Configuration.json"
 if [ ! -f "$CFG" ]; then
     # SDL reports no usable DPI under Xvfb, which would give a font size of 0
@@ -34,6 +37,10 @@ JSON
         echo "entrypoint: wrote project $P (type $T)"
     fi
 fi
+
+}
+setup "$HOME/.local/share/Smithbox"
+[ -d "$HOME/.local/share/Smithbox/v3" ] && setup "$HOME/.local/share/Smithbox/v3"
 
 # a stopped container keeps the display lock; without this Xvfb does not start after docker restart
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99

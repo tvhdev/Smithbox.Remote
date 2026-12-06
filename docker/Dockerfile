@@ -1,5 +1,5 @@
 # Smithbox with the remote control extension, CPU rendering (Mesa llvmpipe) under Xvfb.
-# Smithbox is fetched from GitHub at the ref in SMITHBOX_REF (a commit, tag such as 2.2.6, or branch such as main).
+# Smithbox is fetched from GitHub at the ref in SMITHBOX_REF (a commit, tag such as 3.0.0, or branch such as main).
 # Build context is the repository root (docker compose in this folder does that, or see ../build.sh):
 #   docker build -f docker/Dockerfile --target runtime -t smithbox-remote .
 #   docker build -f docker/Dockerfile --target win -o out/win-x64 .          (Windows build of Smithbox with the extension)

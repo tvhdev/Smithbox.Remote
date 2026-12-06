@@ -28,7 +28,7 @@ until ../remote.sh wait; do sleep 2; done   # the server needs a few seconds aft
 With `PROJECT_TYPE` set, the container writes a Smithbox project for `/project` and `/game` on first start (Map Editor and
 Param Editor on). It lives in the volume `smithbox-home` together with Smithbox's settings; to change the game or start over,
 `docker compose down -v`. Leave `PROJECT_TYPE` empty to put your own project JSON into that volume
-(`.local/share/Smithbox/Projects/<GUID>.json`, see the main README).
+(`.local/share/Smithbox/Projects/<GUID>.json`, and `Smithbox/v3/...` for Smithbox main after 2026-11-30; see the main README).
 
 ## Calling it
 
