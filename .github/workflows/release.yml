@@ -50,7 +50,7 @@ jobs:
           mkdir -p dist/win dist/linux
           cp out/win/Smithbox.Remote.dll Smithbox-Remote.cmd README.md LICENSE dist/win/
           cp out/linux/Smithbox.Remote.dll remote.sh README.md LICENSE dist/linux/
-          (cd dist/win && zip -q "../Smithbox.Remote-$tag-win-x64.zip" .)
+          (cd dist/win && zip -qr "../Smithbox.Remote-$tag-win-x64.zip" .)
           tar -czf "dist/Smithbox.Remote-$tag-linux-x64.tar.gz" -C dist/linux .
           {
             echo "Built against vawser/Smithbox \`${{ steps.ref.outputs.ref }}\` ($sha). It only works with a Smithbox built from"
