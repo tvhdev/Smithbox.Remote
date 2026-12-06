@@ -127,6 +127,7 @@ public static partial class RemoteControl
         ["collision-load"] = CollisionLoad,
         ["surface-gap"] = SurfaceGap,
         ["surfaces"] = Surfaces,
+        ["mesh-export"] = MeshExport,
         ["view-parts"] = ViewParts,
         ["fall-edges"] = FallEdges,
         ["walkable"] = Walkable,
@@ -227,6 +228,7 @@ public static partial class RemoteControl
         ["surface-gap"] = "name=<part|regex> [side=both|front|back|-y|+y|-x|+x|-z|+z|x,y,z] [step=0.25] [max=1.0] [min=-0.3] [skip=<regex>] [types=MapPiece,Object] [limit=10] [maxSamples=30000] [timeout=120]: " +
                           "distance from a part's faces to the render meshes of its neighbours (one ray per grid point along the face normal or a fixed direction); " +
                           "per part and side: area in m2 by distance (0-1.2cm touching, 1.2-2.5, 2.5-5, 5-10, 10-100cm, sunk = neighbour behind the face, nothing), neighbours hit, minGap",
+        ["mesh-export"] = "min=x,y,z max=x,y,z [target=mesh|collision|both] [parts=<regex>] [colParts=<regex>] [skip=<regex>] [types=MapPiece,Object,DummyObject] [map=] [winding=out|raw] [maxTris=3000000] [out=<file.npz>]: the world-space triangles whose bounds overlap the box, as a NumPy .npz (mesh_T/mesh_part/mesh_names/mesh_maps/mesh_types/mesh_models, col_T/col_mesh/col_material/col_mesh_part/col_mesh_map/col_mesh_source/col_mesh_kind), for your own analysis with numpy",
         ["surfaces"] = "(name=<part|regex> | model=<map>/<model>|obj/<oNNNNNN>) [frame=world|local] [min=x,y,z max=x,y,z] [normal=any|up|down|+x|-x|+y|-y|+z|-z|x,y,z] [bin=0.05] [limit=12] [edges=open] [components=true] [byMesh=true] [pair=<regex part B>] [pairMax=50] [types=MapPiece,Object]: " +
                        "the planes of a part per direction (position, area, extent; direction = front side by FLVER winding); edges=open lists open edges, components=true the connected pieces (loose ones first); " +
                        "frame=local: in the model frame (the box is then local too); model=: the original model without a placed part (always local); byMesh=true: planes per mesh with material and texture (diffuse), plus meshes[]; " +
