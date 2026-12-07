@@ -152,7 +152,8 @@ $R camera pos=130,-18,160 lookat=130,-19,176 fov=55
 $R screenshot path=shots/a.png settle=3                        # relative paths start at the current folder; in Docker a path under a bind mount
                                                                # becomes the container path, with SMITHBOX_REMOTE_WSL=1 a Windows path
 $R leak-scan points=@points.json                               # key=@file reads the value from a file
-$R screenshot path=/tmp/shots/b.png labels=true                # part names drawn into the image, positions in labels[]
+$R screenshot path=/tmp/shots/b.png labels=true                # numbered marks on visible parts, names in a legend, positions in labels[]
+$R screenshot path=/tmp/shots/c.png labels=names               # part names next to each point
 ```
 
 `remote.sh` exits with 1 when the answer does not contain `"ok":true` (the answer is printed anyway).

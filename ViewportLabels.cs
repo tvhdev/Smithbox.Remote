@@ -84,6 +84,19 @@ internal static unsafe class ViewportLabels
         }
     }
 
+    public static void Disc(Image<Rgba32> image, int x, int y, int r, Rgba32 color)
+    {
+        for (var dy = -r - 1; dy <= r + 1; dy++)
+        for (var dx = -r - 1; dx <= r + 1; dx++)
+        {
+            var d2 = dx * dx + dy * dy;
+            if (d2 <= r * r)
+                Set(image, x + dx, y + dy, color, 1f);
+            else if (d2 <= (r + 1) * (r + 1))
+                Set(image, x + dx, y + dy, new Rgba32(0, 0, 0, 255), 1f);
+        }
+    }
+
     public static void Line(Image<Rgba32> image, int x0, int y0, int x1, int y1, Rgba32 color)
     {
         var steps = Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0));

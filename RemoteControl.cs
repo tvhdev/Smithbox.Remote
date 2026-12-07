@@ -162,10 +162,12 @@ public static partial class RemoteControl
         ["map-unload"] = "map=<id> | all=true [force=true]",
         ["model-reload"] = "[model=<regex>]: clear the cached FLVER triangles (rays, view-parts, overlap, surface-gap, place-on hit=mesh read a replaced FLVER again afterwards); not the renderer resources, the window image is unchecked",
         ["camera"] = "[pos=x,y,z] [lookat=x,y,z | dir=x,y,z | rot=p,y,r] [fov=] [mode=Perspective|Orthographic] [orthoSize=]",
-        ["screenshot"] = "path=<absolute> [settle=10] [labels=true labelTypes=MapPiece,Object labelFilter=<regex> " +
-                         "labelVisible=true labelMax=200 labelScale=1]: viewport image, with labels=true part names in the image " +
-                         "(labelVisible: only those visible per render mesh) " +
-                         "(selection yellow) and list labels[] with pixel positions",
+        ["screenshot"] = "path=<absolute> [settle=10] [labels=numbers|names (true = numbers) labelTypes=MapPiece,Object labelFilter=<regex> " +
+                         "labelMax=200 labelScale=1]: viewport image. labels=numbers: numbered marks on the visible parts (camera ray grid " +
+                         "labelGrid=<W/5>x<H/5>, at least labelMinHits=2 hits, mark near the centroid of the visible area), marks closer than " +
+                         "labelRadius=22 px bundled (yellow one part, orange bundle), names in a legend to the right (the image gets wider, " +
+                         "imageSize); never overlaps. labels=names: part names next to each point (labelVisible=true: only those visible per " +
+                         "render mesh; selection yellow; labels without room are dropped, drawn=false). Both return labels[] with pixel positions",
         ["part-list"] = "[map=] [filter=<regex name>] [types=<regex type, e.g. MapPiece|Object>] [model=<regex>] [desc=<regex Description>] [min=x,y,z max=x,y,z | near=x,y,z radius=10] [box=true] [limit=5000]: parts with map, name, model, type, pos, rot, scale, desc (sorted by distance with near=); box/radius test the position, with box=true the world box of the render mesh (box{min,max,size} in the result)",
         ["part-add"] = "from=<map>/<part> [name=new] [pos=x,y,z] [rot=x,y,z] [snap=true] [map=target] [keepEntityId] [addAtlas] " +
                        "[keepSource]: copy (one undo step)",
@@ -1607,9 +1609,9 @@ public static partial class RemoteControl
 
         DrawShapesOnImage(viewport, args, path, result);
 
-        if (GetBool(args, "labels", false))
+        if (LabelStyle(args) is string labelStyle)
         {
-            var labels = DrawLabels(view, viewport, args, path, result);
+            var labels = labelStyle == "numbers" ? DrawNumberLabels(view, viewport, args, path, result) : DrawLabels(view, viewport, args, path, result);
             while (labels.MoveNext())
                 yield return null;
         }
